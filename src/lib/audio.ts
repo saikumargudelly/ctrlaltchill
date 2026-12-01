@@ -1,16 +1,32 @@
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private unlocked = false;
   private rainSource: AudioBufferSourceNode | null = null;
   private rainGain: GainNode | null = null;
   private rainFilter: BiquadFilterNode | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      const unlock = () => {
+        this.unlocked = true;
+        const ctx = this.ensureContext();
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+      };
+      window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+      window.addEventListener('keydown', unlock, { once: true, passive: true });
+      window.addEventListener('touchstart', unlock, { once: true, passive: true });
+    }
+  }
 
   public getContext(): AudioContext | null {
     return this.ensureContext();
   }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || !this.unlocked) return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||

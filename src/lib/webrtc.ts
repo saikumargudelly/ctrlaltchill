@@ -10,6 +10,14 @@ import type {
 
 const APP_ID = 'unwind-arcade-p2p-v1';
 
+const RELIABLE_NOSTR_RELAYS = [
+  'wss://relay.damus.io',
+  'wss://relay.primal.net',
+  'wss://nos.lol',
+  'wss://relay.snort.social',
+  'wss://relay.nostr.band',
+];
+
 export interface RoomChannels {
   isOfflineFallback: boolean;
   room: Room;
@@ -79,7 +87,17 @@ export function createP2PRoom(roomCode: string): RoomChannels {
   }
 
   try {
-    const room = joinRoom({ appId: APP_ID }, normalizedCode);
+    const room = joinRoom(
+      {
+        appId: APP_ID,
+        relayConfig: {
+          urls: RELIABLE_NOSTR_RELAYS,
+          redundancy: 3,
+          warnOnRelayFailure: false,
+        },
+      },
+      normalizedCode
+    );
 
     const presence = room.makeAction<PresencePayload>('presence');
     const stateSync = room.makeAction<RoomState>('stateSync');
