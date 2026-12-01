@@ -11,11 +11,10 @@ import type {
 const APP_ID = 'unwind-arcade-p2p-v1';
 
 const RELIABLE_NOSTR_RELAYS = [
-  'wss://relay.damus.io',
   'wss://relay.primal.net',
   'wss://nos.lol',
   'wss://relay.snort.social',
-  'wss://relay.nostr.band',
+  'wss://relay.nostr.com',
 ];
 
 export interface RoomChannels {
