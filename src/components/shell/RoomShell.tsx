@@ -3,13 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Crown,
-  Dices,
-  GitFork,
-  Grid2x2,
-  LayoutGrid,
-  Layers,
   MessageSquare,
   Plus,
   Send,
@@ -18,9 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import type { RoomSyncContext } from '@/hooks/useRoomSync';
-import type { ActiveGame } from '@/types/game';
+import { GAME_CATALOG, getGameById, type GameCatalogEntry } from '@/config/games';
 import { audioEngine } from '@/lib/audio';
 import { EmojiBurst } from './EmojiBurst';
+import { GameLibraryModal } from './GameLibraryModal';
 import { SnakesLadders } from '@/components/games/SnakesLadders';
 import { LudoBlitz } from '@/components/games/LudoBlitz';
 import { UnoBlitz } from '@/components/games/UnoBlitz';
@@ -31,14 +30,6 @@ interface RoomShellProps {
   sync: RoomSyncContext;
 }
 
-const GAME_TABS: { id: ActiveGame; label: string; shortLabel?: string; icon: typeof Dices }[] = [
-  { id: 'snakes', label: 'Snakes & Ladders', shortLabel: 'Snakes', icon: GitFork },
-  { id: 'ludo', label: 'Ludo', icon: Dices },
-  { id: 'uno', label: 'UNO', icon: Layers },
-  { id: 'dots', label: 'Dots & Boxes', shortLabel: 'Dots', icon: Grid2x2 },
-  { id: 'connect4', label: 'Connect 4', icon: LayoutGrid },
-];
-
 const PLAYER_PIGMENTS = ['#C93B3B', '#2E8B57', '#D99B26', '#2B6CB0', '#805AD5'];
 const QUICK_REACTIONS = ['NICE', 'UNLUCKY', 'WAIT', 'GG'];
 
@@ -47,6 +38,7 @@ export function RoomShell({ sync }: RoomShellProps) {
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [hasUnread, setHasUnread] = useState(false);
   const [playerBadges, setPlayerBadges] = useState<Record<string, { label: string; id: string }>>({});
   const seenReactionIdsRef = useRef<Set<string>>(new Set());
@@ -120,80 +112,119 @@ export function RoomShell({ sync }: RoomShellProps) {
       ? sync.playerList[activeTurnIdx % Math.max(1, sync.playerList.length)]?.id
       : undefined;
 
+  const activeCartridge = getGameById(sync.roomState.activeGame);
+  const activeCartIdx = GAME_CATALOG.findIndex((g) => g.id === activeCartridge.id);
+
+  const stepCartridge = (dir: -1 | 1) => {
+    if (!sync.isHost) return;
+    const nextIdx = (activeCartIdx + dir + GAME_CATALOG.length) % GAME_CATALOG.length;
+    audioEngine.playUiPop(540);
+    sync.dispatchGameAction({ type: 'SWITCH_GAME', game: GAME_CATALOG[nextIdx].id });
+  };
+
+  const handleRequestGame = (entry: GameCatalogEntry) => {
+    sync.sendChat(`[REQUEST] Can we switch to ${entry.title} (${entry.code})?`);
+  };
+
   return (
     <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden text-[#E6E8EC] lg:h-dvh lg:overflow-hidden">
       <EmojiBurst reactions={sync.reactions} />
 
-      {/* Y2K Hardware Top Console Bar */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#101216] bg-[#262930] px-3 py-2 md:h-[52px] md:flex-nowrap md:px-4 md:py-0">
-        <div className="flex items-center gap-2.5">
-          <span className="font-pixel text-[11px] font-bold tracking-wider text-[#E6E8EC] sm:text-[12px]">
+      {/* Single-Row Y2K Hardware Console Header */}
+      <header className="sticky top-0 z-30 flex h-[48px] flex-nowrap items-center justify-between gap-1.5 border-b-2 border-[#101216] bg-[#262930] px-2 sm:h-[52px] sm:gap-2.5 sm:px-4">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span className="font-pixel text-[10px] font-bold tracking-wider text-[#E6E8EC] sm:hidden">
+            C+A+C
+          </span>
+          <span className="hidden font-pixel text-[11px] font-bold tracking-wider text-[#E6E8EC] sm:inline md:text-[12px]">
             CTRL+ALT+CHILL
           </span>
           <span
-            className={`h-2.5 w-2.5 border border-[#0A0C0B] ${
+            className={`h-2 w-2 shrink-0 border border-[#0A0C0B] sm:h-2.5 sm:w-2.5 ${
               sync.isConnected ? 'bg-[#8CE070]' : 'bg-[#E5A93B]'
             }`}
             title={sync.isConnected ? 'Connected' : 'Connecting'}
           />
         </div>
 
-        {/* Mechanical Game Cartridge Switcher */}
-        <nav className="retro-well order-3 flex w-full items-center gap-1 overflow-x-auto p-1 md:order-none md:w-auto">
-          {GAME_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = sync.roomState.activeGame === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  audioEngine.playUiPop(540);
-                  sync.dispatchGameAction({ type: 'SWITCH_GAME', game: tab.id });
-                }}
-                className={`flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-[11px] font-semibold transition md:flex-initial md:py-1 ${
-                  active
-                    ? 'retro-btn-amber font-bold'
-                    : 'retro-btn text-[#C2C7D0]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                {tab.shortLabel ? (
-                  <>
-                    <span className="sm:hidden">{tab.shortLabel}</span>
-                    <span className="hidden sm:inline">{tab.label}</span>
-                  </>
-                ) : (
-                  <span>{tab.label}</span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Center: Compact Hardware Cartridge Slot */}
+        <div className="flex min-w-0 items-center gap-1">
+          {sync.isHost && (
+            <button
+              type="button"
+              onClick={() => stepCartridge(-1)}
+              className="retro-btn flex h-7 w-6 shrink-0 items-center justify-center text-[#C2C7D0] sm:h-8 sm:w-7"
+              title="Previous cartridge"
+              aria-label="Previous cartridge"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          <div className="flex min-w-0 items-center gap-1.5 border-b-2 border-l-2 border-r-2 border-t-2 border-b-[#101216] border-l-[#3E434F] border-r-[#101216] border-t-[#3E434F] bg-[#1E2128] px-1.5 py-0.5 sm:gap-2 sm:px-2 sm:py-1">
+            <span
+              className="hidden border border-[#101216] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#101216] md:inline"
+              style={{ backgroundColor: activeCartridge.accentHex }}
+            >
+              {activeCartridge.code}
+            </span>
+            <span className="truncate font-pixel text-[9px] font-bold uppercase text-[#E6E8EC] sm:hidden">
+              {activeCartridge.shortTitle}
+            </span>
+            <span className="hidden truncate font-pixel text-[10px] font-bold uppercase text-[#E6E8EC] sm:inline">
+              {activeCartridge.title}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiPop(560);
+                setLibraryOpen(true);
+              }}
+              className="retro-btn-amber flex shrink-0 items-center gap-0.5 px-1.5 py-0.5 font-pixel text-[8px] font-bold uppercase sm:px-2 sm:text-[9px]"
+            >
+              <span className="sm:hidden">GAME</span>
+              <span className="hidden sm:inline">SWITCH GAME</span>
+              <ChevronDown className="h-3 w-3" />
+            </button>
+          </div>
+
+          {sync.isHost && (
+            <button
+              type="button"
+              onClick={() => stepCartridge(1)}
+              className="retro-btn flex h-7 w-6 shrink-0 items-center justify-center text-[#C2C7D0] sm:h-8 sm:w-7"
+              title="Next cartridge"
+              aria-label="Next cartridge"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
 
         {/* Room Code & Hardware Toggles */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             onClick={copyCode}
-            className="retro-btn flex min-h-[34px] items-center gap-1.5 px-2.5 py-1 font-mono text-xs font-semibold text-[#E6E8EC] sm:min-h-0"
+            className="retro-btn flex h-7 items-center gap-1 px-1.5 font-mono text-[11px] font-semibold text-[#E6E8EC] sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs"
             title="Copy room invite link"
           >
             <span>{sync.roomCode}</span>
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-[#8CE070]" />
+              <Check className="h-3 w-3 text-[#8CE070] sm:h-3.5 sm:w-3.5" />
             ) : (
-              <Copy className="h-3.5 w-3.5 text-[#9DA5B4]" />
+              <Copy className="h-3 w-3 text-[#9DA5B4] sm:h-3.5 sm:w-3.5" />
             )}
           </button>
 
           <button
             onClick={toggleMute}
-            className="retro-btn flex min-h-[34px] min-w-[34px] items-center justify-center p-1.5 text-[#C2C7D0] sm:min-h-0 sm:min-w-0"
+            className="retro-btn flex h-7 w-7 items-center justify-center text-[#C2C7D0] sm:h-8 sm:w-8"
             title={muted ? 'Unmute audio' : 'Mute audio'}
           >
             {muted ? (
-              <VolumeX className="h-4 w-4" />
+              <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             ) : (
-              <Volume2 className="h-4 w-4" />
+              <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             )}
           </button>
 
@@ -205,16 +236,25 @@ export function RoomShell({ sync }: RoomShellProps) {
                 return next;
               });
             }}
-            className="retro-btn relative flex min-h-[34px] min-w-[34px] items-center justify-center p-1.5 text-[#C2C7D0] lg:hidden"
+            className="retro-btn relative flex h-7 w-7 items-center justify-center text-[#C2C7D0] sm:h-8 sm:w-8 lg:hidden"
             aria-label="Toggle chat"
           >
-            <MessageSquare className="h-4 w-4" />
+            <MessageSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             {hasUnread && !drawerOpen && (
-              <span className="absolute right-1 top-1 h-2 w-2 bg-[#E5A93B]" />
+              <span className="absolute right-0.5 top-0.5 h-2 w-2 bg-[#E5A93B]" />
             )}
           </button>
         </div>
       </header>
+
+      <GameLibraryModal
+        open={libraryOpen}
+        activeGame={sync.roomState.activeGame}
+        isHost={sync.isHost}
+        onClose={() => setLibraryOpen(false)}
+        onSelectGame={(game) => sync.dispatchGameAction({ type: 'SWITCH_GAME', game })}
+        onRequestGame={handleRequestGame}
+      />
 
       {/* Main Chiseled Hardware Workspace */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
