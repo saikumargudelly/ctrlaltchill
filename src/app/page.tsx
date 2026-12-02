@@ -2,26 +2,20 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Dices, GitFork, Grid2x2, LayoutGrid, Layers, Plus } from 'lucide-react';
+import { ArrowRight, Plus } from 'lucide-react';
 import { Avatar } from '@/components/shell/Avatar';
+import { GAMES } from '@/config/games';
 import { generateRoomCode } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
-import type { AvatarId } from '@/types/game';
+import type { ActiveGame, AvatarId } from '@/types/game';
 
 const AVATAR_IDS: AvatarId[] = [0, 1, 2, 3, 4, 5, 6, 7];
-
-const SUITE_GAMES = [
-  { name: 'Snakes & Ladders', desc: '10×10 grid + tactical cards', icon: GitFork, color: '#8CE070' },
-  { name: 'Ludo 98', desc: 'Classic 15×15 boxed arena', icon: Dices, color: '#E5A93B' },
-  { name: 'UNO: No Mercy', desc: '108-card stack & swap', icon: Layers, color: '#C93B3B' },
-  { name: 'Dots & Boxes', desc: '6×6 to 10×10 chain capture', icon: Grid2x2, color: '#2B6CB0' },
-  { name: 'Connect 4 Sprint', desc: 'Simultaneous seeded race', icon: LayoutGrid, color: '#2E8B57' },
-];
 
 export default function LandingPage() {
   const router = useRouter();
   const [nickname, setNickname] = useState('');
   const [avatar, setAvatar] = useState<AvatarId>(0);
+  const [selectedGameId, setSelectedGameId] = useState<ActiveGame>('snakes');
   const [joinCode, setJoinCode] = useState('');
   const [error, setError] = useState('');
 
@@ -60,11 +54,12 @@ export default function LandingPage() {
     const code = generateRoomCode();
     try {
       sessionStorage.setItem(`isRoomCreator:${code}`, 'true');
+      sessionStorage.setItem(`bootGame:${code}`, selectedGameId);
       localStorage.setItem('unwind_host_room', code);
     } catch {
       // Ignore storage access errors
     }
-    router.push(`/room/${code}?host=1`);
+    router.push(`/room/${code}?host=1&game=${selectedGameId}`);
   };
 
   const handleJoinRoom = (e: React.FormEvent) => {
@@ -88,9 +83,11 @@ export default function LandingPage() {
     router.push(`/room/${cleaned}`);
   };
 
+  const selectedGame = GAMES.find((g) => g.id === selectedGameId) ?? GAMES[0];
+
   return (
     <div className="flex min-h-dvh w-full max-w-full flex-col items-center justify-center overflow-x-hidden px-3 py-6 text-[#E6E8EC] sm:px-4 sm:py-10">
-      <div className="w-full max-w-xl space-y-4">
+      <div className="w-full max-w-2xl space-y-4">
         {/* Classic Y2K Hardware Launcher Window */}
         <div className="retro-panel overflow-hidden">
           <div className="retro-titlebar flex h-[26px] items-center justify-between px-2.5">
@@ -110,11 +107,11 @@ export default function LandingPage() {
                   CTRL+ALT+CHILL // 98
                 </h1>
                 <p className="font-mono text-[11px] text-[#8CE070]/85">
-                  ZERO-SIGNUP P2P TABLETOP SUITE • 2–5 PLAYERS
+                  ZERO-SIGNUP TABLETOP SUITE • 2–5 PLAYERS
                 </p>
               </div>
               <span className="border border-[#354739] bg-[#121513] px-2 py-0.5 font-pixel text-[9px] text-[#E5A93B]">
-                5 GAMES
+                {GAMES.length} CARTRIDGES
               </span>
             </div>
 
@@ -170,7 +167,7 @@ export default function LandingPage() {
                 className="retro-btn-amber flex min-h-[44px] items-center justify-center gap-2 px-4 py-2.5 font-pixel text-[11px] font-bold uppercase tracking-wide"
               >
                 <Plus className="h-4 w-4 stroke-[2.5]" />
-                CREATE ROOM
+                <span>CREATE ROOM ({selectedGame.code})</span>
               </button>
 
               <form onSubmit={handleJoinRoom} className="flex gap-1.5">
@@ -201,25 +198,62 @@ export default function LandingPage() {
           </div>
         </div>
 
-        {/* Installed Cartridges Preview */}
+        {/* Interactive Cartridge Selector Grid */}
         <div className="retro-panel overflow-hidden">
           <div className="retro-titlebar flex h-6 items-center justify-between px-2.5">
-            <span className="font-pixel text-[9px] uppercase text-[#E6E8EC]">
-              INSTALLED_CARTRIDGES
+            <span className="truncate font-pixel text-[9px] uppercase text-[#E6E8EC]">
+              BOOT_CARTRIDGE ({GAMES.length} INSTALLED)
             </span>
-            <span className="font-mono text-[10px] text-[#9BB7D4]">P2P_READY</span>
+            <span className="shrink-0 font-mono text-[10px] text-[#8CE070]">
+              BOOT: {selectedGame.code}
+            </span>
           </div>
-          <div className="grid gap-2 p-2.5 sm:grid-cols-2">
-            {SUITE_GAMES.map((g) => {
-              const Icon = g.icon;
+          <div className="grid grid-cols-2 gap-2 p-2.5 sm:grid-cols-3">
+            {GAMES.map((g) => {
+              const isSelected = g.id === selectedGameId;
               return (
-                <div key={g.name} className="retro-well flex items-center gap-2.5 px-2.5 py-2">
-                  <Icon className="h-4 w-4 shrink-0" style={{ color: g.color }} />
-                  <div className="min-w-0">
-                    <p className="truncate font-pixel text-[10px] text-[#E6E8EC]">{g.name}</p>
-                    <p className="truncate text-[11px] text-[#8C93A0]">{g.desc}</p>
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedGameId(g.id);
+                    audioEngine.playUiPop(540);
+                  }}
+                  className={`flex flex-col items-start gap-1.5 p-2.5 text-left transition ${
+                    isSelected
+                      ? 'retro-lcd border-2 border-[#E5A93B] ring-1 ring-[#E5A93B]/60'
+                      : 'retro-btn'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span
+                      className="border border-[#101216] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#101216]"
+                      style={{ backgroundColor: g.accentHex }}
+                    >
+                      {g.code}
+                    </span>
+                    <span className="font-mono text-[9px] text-[#9DA5B4]">
+                      {g.playersLabel}
+                    </span>
                   </div>
-                </div>
+                  <p
+                    className={`w-full truncate font-pixel text-[10px] uppercase ${
+                      isSelected ? 'text-[#8CE070]' : 'text-[#E6E8EC]'
+                    }`}
+                  >
+                    {g.title}
+                  </p>
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="border border-[#3A404D] bg-[#181A1F] px-1.5 py-0.5 font-pixel text-[8px] uppercase text-[#9DA5B4]">
+                      {g.category}
+                    </span>
+                    {isSelected && (
+                      <span className="font-pixel text-[8px] text-[#E5A93B]">
+                        ● BOOT
+                      </span>
+                    )}
+                  </div>
+                </button>
               );
             })}
           </div>

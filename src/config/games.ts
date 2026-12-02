@@ -106,6 +106,8 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
   },
 ];
 
+export const GAMES = GAME_CATALOG;
+
 export function getGameById(id: ActiveGame): GameCatalogEntry {
   return GAME_CATALOG.find((g) => g.id === id) ?? GAME_CATALOG[0];
 }

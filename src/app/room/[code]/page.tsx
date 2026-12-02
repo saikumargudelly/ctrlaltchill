@@ -6,8 +6,9 @@ import { ArrowRight } from 'lucide-react';
 import { useRoomSync } from '@/hooks/useRoomSync';
 import { RoomShell } from '@/components/shell/RoomShell';
 import { Avatar } from '@/components/shell/Avatar';
+import { GAMES } from '@/config/games';
 import { audioEngine } from '@/lib/audio';
-import type { AvatarId } from '@/types/game';
+import type { ActiveGame, AvatarId } from '@/types/game';
 
 const AVATAR_IDS: AvatarId[] = [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -16,13 +17,15 @@ function RoomMount({
   name,
   avatar,
   isCreator,
+  initialGame,
 }: {
   code: string;
   name: string;
   avatar: AvatarId;
   isCreator: boolean;
+  initialGame: ActiveGame;
 }) {
-  const sync = useRoomSync(code, name, avatar, isCreator);
+  const sync = useRoomSync(code, name, avatar, isCreator, initialGame);
   return <RoomShell sync={sync} />;
 }
 
@@ -35,6 +38,7 @@ export default function RoomPage() {
     name: string;
     avatar: AvatarId;
     isCreator: boolean;
+    initialGame: ActiveGame;
   } | null>(null);
 
   const [draftName, setDraftName] = useState('');
@@ -47,12 +51,23 @@ export default function RoomPage() {
     let isCreator = false;
     let savedName = '';
     let savedAvatar: AvatarId = 0;
+    let initialGame: ActiveGame = 'snakes';
 
     try {
       const urlParams = new URLSearchParams(window.location.search);
+      const paramGame = urlParams.get('game');
+      const storedBootGame = sessionStorage.getItem(`bootGame:${code}`);
+      const candidateGame = paramGame ?? storedBootGame;
+      if (candidateGame && GAMES.some((g) => g.id === candidateGame)) {
+        initialGame = candidateGame as ActiveGame;
+        sessionStorage.setItem(`bootGame:${code}`, initialGame);
+      }
+
       if (urlParams.get('host') === '1') {
         sessionStorage.setItem(`isRoomCreator:${code}`, 'true');
         localStorage.setItem('unwind_host_room', code);
+      }
+      if (urlParams.has('host') || urlParams.has('game')) {
         window.history.replaceState(null, '', `/room/${code}`);
       }
 
@@ -83,6 +98,7 @@ export default function RoomPage() {
                 ? parsed.avatar
                 : savedAvatar,
             isCreator,
+            initialGame,
           });
           setReady(true);
           return;
@@ -94,6 +110,7 @@ export default function RoomPage() {
           name: savedName || `Host${Math.floor(100 + Math.random() * 899)}`,
           avatar: savedAvatar,
           isCreator: true,
+          initialGame,
         });
         setReady(true);
         return;
@@ -125,6 +142,7 @@ export default function RoomPage() {
       name: clean,
       avatar: draftAvatar,
       isCreator: false,
+      initialGame: 'snakes',
     });
   };
 
@@ -226,6 +244,7 @@ export default function RoomPage() {
       name={confirmedProfile.name}
       avatar={confirmedProfile.avatar}
       isCreator={confirmedProfile.isCreator}
+      initialGame={confirmedProfile.initialGame}
     />
   );
 }

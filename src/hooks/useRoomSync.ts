@@ -20,6 +20,7 @@ import {
 } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
 import type {
+  ActiveGame,
   AvatarId,
   BingoState,
   ChatMessage,
@@ -357,9 +358,9 @@ export function createInitialMahabharataState(chitsPerSet: 4 | 5 | 6 = 4): Mahab
   };
 }
 
-function createInitialRoomState(selfId: string): RoomState {
+function createInitialRoomState(selfId: string, activeGame: ActiveGame = 'snakes'): RoomState {
   return {
-    activeGame: 'snakes',
+    activeGame,
     hostId: selfId,
     players: {},
     snakes: createInitialSnakesState(),
@@ -400,7 +401,8 @@ export function useRoomSync(
   roomCode: string,
   initialName: string,
   initialAvatar: AvatarId,
-  isCreator = false
+  isCreator = false,
+  initialGame: ActiveGame = 'snakes'
 ): RoomSyncContext {
   const normalizedCode = normalizeRoomCode(roomCode);
   const hostPeerId = useMemo(() => getHostPeerId(normalizedCode), [normalizedCode]);
@@ -412,7 +414,9 @@ export function useRoomSync(
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [signalingStatus, setSignalingStatus] = useState<SignalingStatus>('retrying');
   const [retryNonce, setRetryNonce] = useState(0);
-  const [roomState, setRoomState] = useState<RoomState>(() => createInitialRoomState(hostPeerId));
+  const [roomState, setRoomState] = useState<RoomState>(() =>
+    createInitialRoomState(hostPeerId, initialGame)
+  );
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome-sys',
