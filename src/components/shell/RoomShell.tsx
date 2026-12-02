@@ -127,8 +127,8 @@ export function RoomShell({ sync }: RoomShellProps) {
       {/* Y2K Hardware Top Console Bar */}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#101216] bg-[#262930] px-3 py-2 md:h-[52px] md:flex-nowrap md:px-4 md:py-0">
         <div className="flex items-center gap-2.5">
-          <span className="font-pixel text-[12px] font-bold tracking-wider text-[#E6E8EC]">
-            UNWIND // 98
+          <span className="font-pixel text-[11px] font-bold tracking-wider text-[#E6E8EC] sm:text-[12px]">
+            CTRL+ALT+CHILL
           </span>
           <span
             className={`h-2.5 w-2.5 border border-[#0A0C0B] ${

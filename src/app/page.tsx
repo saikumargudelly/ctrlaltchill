@@ -77,7 +77,7 @@ export default function LandingPage() {
         <div className="retro-panel overflow-hidden">
           <div className="retro-titlebar flex h-[26px] items-center justify-between px-2.5">
             <span className="truncate font-pixel text-[10px] uppercase tracking-wider text-[#E6E8EC]">
-              UNWIND_LAUNCHER.EXE — PLAYER SETUP
+              CTRLALTCHILL.EXE — PLAYER SETUP
             </span>
             <span className="shrink-0 font-pixel text-[9px] text-[#8CE070]">
               ● READY
@@ -89,7 +89,7 @@ export default function LandingPage() {
             <div className="retro-lcd flex flex-wrap items-center justify-between gap-2 px-3 py-2">
               <div>
                 <h1 className="font-pixel text-sm font-bold tracking-wider text-[#8CE070] sm:text-base">
-                  UNWIND // 98
+                  CTRL+ALT+CHILL // 98
                 </h1>
                 <p className="font-mono text-[11px] text-[#8CE070]/85">
                   ZERO-SIGNUP P2P TABLETOP SUITE • 2–5 PLAYERS

@@ -15,7 +15,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'UNWIND // 98 — P2P Tabletop Suite',
+  title: 'CtrlAltChill — P2P Tabletop Suite',
   description:
     '2–5 player serverless P2P tabletop suite: Snakes & Ladders, Ludo, UNO, Dots & Boxes, and Connect 4.',
 };
