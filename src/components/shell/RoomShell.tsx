@@ -191,7 +191,7 @@ export function RoomShell({ sync }: RoomShellProps) {
             title={
               sync.isHost
                 ? sync.signalingStatus === 'ready'
-                  ? 'NET: P2P READY'
+                  ? 'NET: ONLINE'
                   : sync.signalingStatus === 'offline'
                   ? 'NET: SIGNALING OFFLINE'
                   : 'NET: SIGNALING RETRY...'
@@ -213,7 +213,7 @@ export function RoomShell({ sync }: RoomShellProps) {
               }`}
             >
               {sync.signalingStatus === 'ready'
-                ? 'NET: P2P READY'
+                ? 'NET: ONLINE'
                 : sync.signalingStatus === 'offline'
                 ? 'NET: OFFLINE'
                 : 'NET: SIGNALING RETRY...'}
@@ -361,7 +361,7 @@ export function RoomShell({ sync }: RoomShellProps) {
             {sync.isHost ? (
               sync.signalingStatus === 'ready' ? (
                 <span className="text-[#8CE070]">
-                  ● NET: P2P READY ({sync.playerList.length}/5)
+                  ● NET: ONLINE ({sync.playerList.length}/5)
                 </span>
               ) : sync.signalingStatus === 'offline' ? (
                 <span className="text-[#E85656]">NET: SIGNALING OFFLINE</span>
