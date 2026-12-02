@@ -1,120 +1,56 @@
-import { joinRoom, type MessageAction, type Room } from 'trystero';
+import Peer, { type DataConnection } from 'peerjs';
 import type {
   ChatMessage,
   EmojiReaction,
   GameActionPayload,
   Player,
-  PresencePayload,
   RoomState,
 } from '@/types/game';
 
-const APP_ID = 'unwind-arcade-p2p-v1';
-
-const RELIABLE_NOSTR_RELAYS = [
-  'wss://relay.primal.net',
-  'wss://nos.lol',
-  'wss://relay.snort.social',
-  'wss://relay.nostr.com',
+export const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
-export interface RoomChannels {
-  isOfflineFallback: boolean;
-  room: Room;
-  presence: MessageAction<PresencePayload>;
-  stateSync: MessageAction<RoomState>;
-  chat: MessageAction<ChatMessage>;
-  reaction: MessageAction<EmojiReaction>;
-  gameAction: MessageAction<GameActionPayload>;
+export type P2PPacket =
+  | { type: 'JOIN_REQUEST'; player: Player }
+  | { type: 'ROOM_STATE_SYNC'; state: RoomState }
+  | { type: 'CHAT'; message: ChatMessage }
+  | { type: 'REACTION'; reaction: EmojiReaction }
+  | { type: 'GAME_ACTION'; action: GameActionPayload; senderId: string }
+  | { type: 'PROFILE_UPDATE'; player: Player };
+
+export type ConnectionStatus = 'connecting' | 'connected' | 'offline';
+
+export function getHostPeerId(roomCode: string): string {
+  return `unwind-room-${roomCode.trim().toUpperCase()}-host`;
 }
 
-function createNoopAction<T>(): MessageAction<T> {
-  return {
-    send: async () => {},
-    onMessage: () => () => {},
-    onReceiveProgress: () => () => {},
-    onReceive: () => () => {},
-  };
+export function createGuestPeerId(): string {
+  const short =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `unwind-guest-${short}`;
 }
 
-function createOfflineFallbackChannels(roomCode: string): RoomChannels {
-  const localPeerId = `local-${Math.random().toString(36).slice(2, 10)}`;
-  const noop = () => () => {};
-  const fakeRoom = {
-    ready: Promise.resolve(),
-    makeAction: createNoopAction,
-    leave: async () => {},
-    ping: async () => 0,
-    getSelf: async () => ({
-      peerId: localPeerId,
-      userId: localPeerId,
-      identityPersistence: 'ephemeral' as const,
-      roomId: roomCode,
-      baseRoomId: roomCode,
-      isAdmin: true,
-      roles: [],
-    }),
-    getPeers: () => ({}),
-    getUsers: () => ({}),
-    addStream: async () => {},
-    removeStream: () => {},
-    replaceTrack: async () => {},
-    onPeerJoin: noop,
-    onPeerLeave: noop,
-    onUserJoin: noop,
-    onUserLeave: noop,
-    onPeerStream: noop,
-    onError: noop,
-  } as unknown as Room;
-
-  return {
-    isOfflineFallback: true,
-    room: fakeRoom,
-    presence: createNoopAction<PresencePayload>(),
-    stateSync: createNoopAction<RoomState>(),
-    chat: createNoopAction<ChatMessage>(),
-    reaction: createNoopAction<EmojiReaction>(),
-    gameAction: createNoopAction<GameActionPayload>(),
-  };
+export function createPeerInstance(peerId: string): Peer {
+  return new Peer(peerId, {
+    config: {
+      iceServers: ICE_SERVERS,
+    },
+    debug: 1,
+  });
 }
 
-export function createP2PRoom(roomCode: string): RoomChannels {
-  const normalizedCode = roomCode.trim().toUpperCase();
-
-  // Web Crypto API (crypto.subtle) is required by trystero and is undefined on non-HTTPS LAN IPs
-  if (typeof window === 'undefined' || !window.crypto?.subtle) {
-    return createOfflineFallbackChannels(normalizedCode);
-  }
-
+export function sendPacket(conn: DataConnection | null | undefined, packet: P2PPacket): boolean {
+  if (!conn || !conn.open) return false;
   try {
-    const room = joinRoom(
-      {
-        appId: APP_ID,
-        relayConfig: {
-          urls: RELIABLE_NOSTR_RELAYS,
-          redundancy: 3,
-          warnOnRelayFailure: false,
-        },
-      },
-      normalizedCode
-    );
-
-    const presence = room.makeAction<PresencePayload>('presence');
-    const stateSync = room.makeAction<RoomState>('stateSync');
-    const chat = room.makeAction<ChatMessage>('chat');
-    const reaction = room.makeAction<EmojiReaction>('reaction');
-    const gameAction = room.makeAction<GameActionPayload>('gameAction');
-
-    return {
-      isOfflineFallback: false,
-      room,
-      presence,
-      stateSync,
-      chat,
-      reaction,
-      gameAction,
-    };
+    conn.send(packet);
+    return true;
   } catch {
-    return createOfflineFallbackChannels(normalizedCode);
+    return false;
   }
 }
 

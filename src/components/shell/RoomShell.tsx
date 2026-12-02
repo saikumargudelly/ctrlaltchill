@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -10,6 +12,7 @@ import {
   Crown,
   MessageSquare,
   Plus,
+  RefreshCw,
   Send,
   Volume2,
   VolumeX,
@@ -17,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { RoomSyncContext } from '@/hooks/useRoomSync';
 import { GAME_CATALOG, getGameById, type GameCatalogEntry } from '@/config/games';
+import { generateRoomCode } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
 import { EmojiBurst } from './EmojiBurst';
 import { GameLibraryModal } from './GameLibraryModal';
@@ -38,6 +42,7 @@ const PLAYER_PIGMENTS = ['#C93B3B', '#2E8B57', '#D99B26', '#2B6CB0', '#805AD5'];
 const QUICK_REACTIONS = ['NICE', 'UNLUCKY', 'WAIT', 'GG'];
 
 export function RoomShell({ sync }: RoomShellProps) {
+  const router = useRouter();
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -78,13 +83,25 @@ export function RoomShell({ sync }: RoomShellProps) {
 
   const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      const inviteUrl = `${window.location.origin}/room/${sync.roomCode}`;
+      await navigator.clipboard.writeText(inviteUrl);
       setCopied(true);
       audioEngine.playUiPop(660);
       setTimeout(() => setCopied(false), 1800);
     } catch {
       // Fallback
     }
+  };
+
+  const handleCreateNewRoom = () => {
+    const newCode = generateRoomCode();
+    try {
+      sessionStorage.setItem(`isRoomCreator:${newCode}`, 'true');
+    } catch {
+      // Ignore storage errors
+    }
+    audioEngine.playCombo();
+    router.push(`/room/${newCode}?host=1`);
   };
 
   const toggleMute = () => {
@@ -158,9 +175,19 @@ export function RoomShell({ sync }: RoomShellProps) {
           </span>
           <span
             className={`h-2 w-2 shrink-0 border border-[#0A0C0B] sm:h-2.5 sm:w-2.5 ${
-              sync.isConnected ? 'bg-[#8CE070]' : 'bg-[#E5A93B]'
+              sync.connectionStatus === 'connected'
+                ? 'bg-[#8CE070]'
+                : sync.connectionStatus === 'offline'
+                ? 'bg-[#E85656]'
+                : 'bg-[#E5A93B]'
             }`}
-            title={sync.isConnected ? 'Connected' : 'Connecting'}
+            title={
+              sync.connectionStatus === 'connected'
+                ? `Connected (${sync.playerList.length}/5 players)`
+                : sync.connectionStatus === 'offline'
+                ? 'Host offline or invalid code'
+                : `Connecting to Host [${sync.roomCode}]...`
+            }
           />
         </div>
 
@@ -282,7 +309,36 @@ export function RoomShell({ sync }: RoomShellProps) {
             <span className="font-pixel text-[10px] uppercase text-[#E6E8EC]">
               ACTIVE PLAYERS ({sync.playerList.length}/5)
             </span>
-            <span className="font-pixel text-[9px] text-[#8CE070]">● LIVE</span>
+            <span
+              className={`font-pixel text-[9px] ${
+                sync.connectionStatus === 'connected'
+                  ? 'text-[#8CE070]'
+                  : sync.connectionStatus === 'offline'
+                  ? 'text-[#E85656]'
+                  : 'text-[#E5A93B]'
+              }`}
+            >
+              {sync.connectionStatus === 'connected'
+                ? '● LIVE'
+                : sync.connectionStatus === 'offline'
+                ? '● OFFLINE'
+                : '● SYNCING'}
+            </span>
+          </div>
+
+          {/* Recessed LCD Connection Telemetry Strip (Desktop) */}
+          <div className="retro-lcd mx-2.5 mt-2 hidden px-2 py-1 font-mono text-[10px] lg:block">
+            {sync.connectionStatus === 'connected' ? (
+              <span className="text-[#8CE070]">
+                ● CONNECTED ({sync.playerList.length}/5 PLAYERS)
+              </span>
+            ) : sync.connectionStatus === 'offline' ? (
+              <span className="text-[#E85656]">HOST OFFLINE OR INVALID CODE</span>
+            ) : (
+              <span className="text-[#E5A93B]">
+                CONNECTING TO HOST [{sync.roomCode}]...
+              </span>
+            )}
           </div>
 
           <div className="flex flex-row gap-1.5 lg:flex-col lg:p-2.5">
@@ -375,15 +431,68 @@ export function RoomShell({ sync }: RoomShellProps) {
 
         {/* Center Stage */}
         <main className="relative min-w-0 flex-1 overflow-y-auto p-2.5 pb-4 sm:p-4 sm:pb-6 lg:px-6 lg:py-4">
-          {sync.roomState.activeGame === 'snakes' && <SnakesLadders sync={sync} />}
-          {sync.roomState.activeGame === 'ludo' && <LudoBlitz sync={sync} />}
-          {sync.roomState.activeGame === 'uno' && <UnoBlitz sync={sync} />}
-          {sync.roomState.activeGame === 'dots' && <DotsBoxes sync={sync} />}
-          {sync.roomState.activeGame === 'connect4' && <ConnectFourSprint sync={sync} />}
-          {sync.roomState.activeGame === 'bingo' && <NotebookBingo sync={sync} />}
-          {sync.roomState.activeGame === 'sos' && <SosGame sync={sync} />}
-          {sync.roomState.activeGame === 'donkey' && <DonkeyCards sync={sync} />}
-          {sync.roomState.activeGame === 'mahabharata' && <MahabharataChits sync={sync} />}
+          {!sync.isHost && sync.connectionStatus === 'connecting' && (
+            <div className="retro-lcd mb-3 flex items-center justify-between gap-2 px-3 py-2 font-mono text-xs text-[#E5A93B]">
+              <span>CONNECTING TO HOST [{sync.roomCode}]...</span>
+              <span className="font-pixel text-[9px] uppercase">HANDSHAKE</span>
+            </div>
+          )}
+
+          {!sync.isHost && sync.connectionStatus === 'offline' ? (
+            <div className="flex min-h-[340px] items-center justify-center p-4">
+              <div className="retro-panel w-full max-w-md overflow-hidden">
+                <div className="retro-titlebar flex h-[26px] items-center justify-between px-2.5">
+                  <span className="font-pixel text-[10px] uppercase tracking-wider text-[#E6E8EC]">
+                    NET_ERR.EXE — ROOM {sync.roomCode}
+                  </span>
+                  <span className="font-pixel text-[9px] text-[#E85656]">● OFFLINE</span>
+                </div>
+                <div className="space-y-4 p-4 sm:p-5">
+                  <div className="retro-lcd flex items-start gap-2.5 px-3 py-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#E85656]" />
+                    <div className="space-y-1">
+                      <p className="font-pixel text-[11px] font-bold uppercase text-[#E85656]">
+                        HOST OFFLINE OR INVALID CODE
+                      </p>
+                      <p className="font-mono text-[11px] text-[#8CE070]/85">
+                        Could not reach Host peer for Room [{sync.roomCode}]. Ask your friend to verify their tab is open or start a new room.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={sync.retryConnection}
+                      className="retro-btn flex min-h-[40px] items-center justify-center gap-1.5 px-3 py-2 font-pixel text-[10px] uppercase text-[#E6E8EC]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>RETRY</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateNewRoom}
+                      className="retro-btn-amber flex min-h-[40px] items-center justify-center gap-1.5 px-3 py-2 font-pixel text-[10px] font-bold uppercase"
+                    >
+                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                      <span>CREATE NEW ROOM</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {sync.roomState.activeGame === 'snakes' && <SnakesLadders sync={sync} />}
+              {sync.roomState.activeGame === 'ludo' && <LudoBlitz sync={sync} />}
+              {sync.roomState.activeGame === 'uno' && <UnoBlitz sync={sync} />}
+              {sync.roomState.activeGame === 'dots' && <DotsBoxes sync={sync} />}
+              {sync.roomState.activeGame === 'connect4' && <ConnectFourSprint sync={sync} />}
+              {sync.roomState.activeGame === 'bingo' && <NotebookBingo sync={sync} />}
+              {sync.roomState.activeGame === 'sos' && <SosGame sync={sync} />}
+              {sync.roomState.activeGame === 'donkey' && <DonkeyCards sync={sync} />}
+              {sync.roomState.activeGame === 'mahabharata' && <MahabharataChits sync={sync} />}
+            </>
+          )}
         </main>
 
         {/* Mobile/Tablet Backdrop */}

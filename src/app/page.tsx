@@ -44,6 +44,10 @@ export default function LandingPage() {
     try {
       localStorage.setItem('unwind_nickname', clean);
       localStorage.setItem('unwind_avatar', String(avatar));
+      sessionStorage.setItem(
+        'unwind_player_profile',
+        JSON.stringify({ name: clean, avatar, hasConfirmedProfile: true })
+      );
     } catch {
       // Ignore storage access errors
     }
@@ -54,7 +58,12 @@ export default function LandingPage() {
     persistProfile();
     audioEngine.playCombo();
     const code = generateRoomCode();
-    router.push(`/room/${code}`);
+    try {
+      sessionStorage.setItem(`isRoomCreator:${code}`, 'true');
+    } catch {
+      // Ignore storage access errors
+    }
+    router.push(`/room/${code}?host=1`);
   };
 
   const handleJoinRoom = (e: React.FormEvent) => {
@@ -66,6 +75,11 @@ export default function LandingPage() {
     }
     setError('');
     persistProfile();
+    try {
+      sessionStorage.removeItem(`isRoomCreator:${cleaned}`);
+    } catch {
+      // Ignore storage access errors
+    }
     audioEngine.playUiPop(620);
     router.push(`/room/${cleaned}`);
   };
