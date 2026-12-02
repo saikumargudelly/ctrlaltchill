@@ -191,15 +191,15 @@ export function RoomShell({ sync }: RoomShellProps) {
             title={
               sync.isHost
                 ? sync.signalingStatus === 'ready'
-                  ? 'NET: ONLINE'
+                  ? '● ONLINE'
                   : sync.signalingStatus === 'offline'
-                  ? 'NET: SIGNALING OFFLINE'
-                  : 'NET: SIGNALING RETRY...'
+                  ? '● OFFLINE'
+                  : '● SYNCING...'
                 : sync.connectionStatus === 'connected'
                 ? `Connected (${sync.playerList.length}/5 players)`
                 : sync.connectionStatus === 'offline'
-                ? 'Host offline or invalid code'
-                : `Connecting to Host [${sync.roomCode}]...`
+                ? 'Room not found or host offline'
+                : `Connecting to Room [${sync.roomCode}]...`
             }
           />
           {sync.isHost && (
@@ -213,10 +213,10 @@ export function RoomShell({ sync }: RoomShellProps) {
               }`}
             >
               {sync.signalingStatus === 'ready'
-                ? 'NET: ONLINE'
+                ? '● ONLINE'
                 : sync.signalingStatus === 'offline'
-                ? 'NET: OFFLINE'
-                : 'NET: SIGNALING RETRY...'}
+                ? '● OFFLINE'
+                : '● SYNCING...'}
             </span>
           )}
         </div>
@@ -492,10 +492,10 @@ export function RoomShell({ sync }: RoomShellProps) {
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#E85656]" />
                     <div className="space-y-1">
                       <p className="font-pixel text-[11px] font-bold uppercase text-[#E85656]">
-                        HOST OFFLINE OR INVALID CODE
+                        ROOM NOT FOUND OR HOST OFFLINE
                       </p>
                       <p className="font-mono text-[11px] text-[#8CE070]/85">
-                        Could not reach Host peer for Room [{sync.roomCode}]. Ask your friend to verify their tab is open or start a new room.
+                        Could not find an active Host for Room [{sync.roomCode}]. Ask your friend to verify their tab is open, or claim host below.
                       </p>
                     </div>
                   </div>

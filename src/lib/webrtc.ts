@@ -1,4 +1,3 @@
-import mqtt, { type IClientOptions, type MqttClient } from 'mqtt';
 import type {
   ChatMessage,
   EmojiReaction,
@@ -7,22 +6,36 @@ import type {
   RoomState,
 } from '@/types/game';
 
-export const PRIMARY_WSS_BROKER = 'wss://broker.emqx.io:8084/mqtt';
-export const FALLBACK_WSS_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
-
 export type ConnectionStatus = 'connecting' | 'connected' | 'offline';
 export type SignalingStatus = 'retrying' | 'ready' | 'offline';
 
+export type SyncedRoomState = RoomState & {
+  chatMessages?: ChatMessage[];
+};
+
+export interface InboxItem {
+  id: string;
+  senderId: string;
+  payload: RoomPacketBody;
+  ts: number;
+}
+
+export interface RoomGetResponse {
+  exists: boolean;
+  version: number;
+  state: SyncedRoomState | null;
+  inbox: InboxItem[];
+  hostAlive: boolean;
+}
+
 export type RoomPacketBody =
-  | { type: 'HOST_ALIVE'; hostId: string; roomCode: string; timestamp: number }
-  | { type: 'HOST_LEFT'; roomCode: string }
   | { type: 'JOIN_REQUEST'; player: Player }
-  | { type: 'ROOM_STATE_SYNC'; state: RoomState }
-  | { type: 'CHAT'; message: ChatMessage }
-  | { type: 'REACTION'; reaction: EmojiReaction }
   | { type: 'GAME_ACTION'; action: GameActionPayload }
+  | { type: 'CHAT_MESSAGE'; message: ChatMessage }
+  | { type: 'REACTION'; reaction: EmojiReaction }
   | { type: 'PROFILE_UPDATE'; player: Player }
-  | { type: 'PLAYER_LEFT'; playerId: string };
+  | { type: 'PLAYER_LEFT'; playerId: string }
+  | { type: 'ROOM_STATE_SYNC'; state: SyncedRoomState };
 
 export type RoomPacket = RoomPacketBody & {
   messageId: string;
@@ -33,12 +46,8 @@ export function normalizeRoomCode(roomCode: string): string {
   return roomCode.trim().toUpperCase();
 }
 
-export function getRoomTopic(roomCode: string): string {
-  return `ctrlaltchill/v1/rooms/${normalizeRoomCode(roomCode)}`;
-}
-
 export function getHostPeerId(roomCode: string): string {
-  return `unwind-room-${normalizeRoomCode(roomCode)}-host`;
+  return `host-${normalizeRoomCode(roomCode)}`;
 }
 
 export function createGuestPeerId(): string {
@@ -46,7 +55,7 @@ export function createGuestPeerId(): string {
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID().slice(0, 8)
       : Math.random().toString(36).slice(2, 10);
-  return `unwind-guest-${short}`;
+  return `guest-${short}`;
 }
 
 export function createMessageId(): string {
@@ -67,143 +76,97 @@ export function createRoomBroadcastChannel(roomCode: string): BroadcastChannel |
   }
 }
 
-export interface MqttRoomTransport {
-  publish: (packet: RoomPacket) => void;
-  close: () => void;
+export async function fetchRoomSnapshot(roomCode: string): Promise<RoomGetResponse | null> {
+  const code = normalizeRoomCode(roomCode);
+  try {
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as RoomGetResponse;
+  } catch {
+    return null;
+  }
 }
 
-export function connectMqttRoomTransport(params: {
-  roomCode: string;
-  clientId: string;
-  willPacket?: RoomPacket;
-  onConnect: (brokerUrl: string) => void;
-  onDisconnect: () => void;
-  onPacket: (packet: RoomPacket) => void;
-}): MqttRoomTransport {
-  const topic = getRoomTopic(params.roomCode);
-  let closed = false;
-  let activeClient: MqttClient | null = null;
-  let failoverTimer: ReturnType<typeof setTimeout> | null = null;
-  let usedFallback = false;
+export async function postHostSync(
+  roomCode: string,
+  hostId: string,
+  state: SyncedRoomState
+): Promise<{ ok: boolean; version?: number; inbox?: InboxItem[] }> {
+  const code = normalizeRoomCode(roomCode);
+  try {
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'CREATE_OR_SYNC_HOST',
+        hostId,
+        state,
+      }),
+      cache: 'no-store',
+    });
+    if (!res.ok) return { ok: false };
+    return (await res.json()) as { ok: boolean; version?: number; inbox?: InboxItem[] };
+  } catch {
+    return { ok: false };
+  }
+}
 
-  const connectToBroker = (brokerUrl: string) => {
-    if (closed) return;
-
-    const options: IClientOptions = {
-      clientId: `${params.clientId}-${Math.random().toString(36).slice(2, 6)}`,
-      clean: true,
-      connectTimeout: 5000,
-      reconnectPeriod: 2000,
-      keepalive: 25,
+export async function postGuestAction(
+  roomCode: string,
+  senderId: string,
+  payload: RoomPacketBody
+): Promise<{ ok: boolean; status: number; version?: number; state?: SyncedRoomState | null }> {
+  const code = normalizeRoomCode(roomCode);
+  try {
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'GUEST_ACTION',
+        senderId,
+        payload,
+      }),
+      cache: 'no-store',
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      version?: number;
+      state?: SyncedRoomState | null;
     };
+    return {
+      ok: res.ok && Boolean(data.ok),
+      status: res.status,
+      version: data.version,
+      state: data.state,
+    };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
 
-    if (params.willPacket) {
-      options.will = {
-        topic,
-        payload: JSON.stringify(params.willPacket),
-        qos: 1,
-        retain: false,
-      };
-    }
-
-    const client = mqtt.connect(brokerUrl, options);
-    activeClient = client;
-
-    if (!usedFallback && brokerUrl === PRIMARY_WSS_BROKER) {
-      if (failoverTimer) clearTimeout(failoverTimer);
-      failoverTimer = setTimeout(() => {
-        if (closed || client.connected || usedFallback) return;
-        usedFallback = true;
-        try {
-          client.end(true);
-        } catch {
-          // Ignore
-        }
-        connectToBroker(FALLBACK_WSS_BROKER);
-      }, 4500);
-    }
-
-    client.on('connect', () => {
-      if (closed) {
-        client.end(true);
-        return;
-      }
-      if (failoverTimer) {
-        clearTimeout(failoverTimer);
-        failoverTimer = null;
-      }
-      client.subscribe(topic, { qos: 1 }, (err) => {
-        if (!err && !closed) {
-          params.onConnect(brokerUrl);
-        }
-      });
+export async function postClaimHost(
+  roomCode: string,
+  newHostId: string
+): Promise<{ ok: boolean; state?: SyncedRoomState | null }> {
+  const code = normalizeRoomCode(roomCode);
+  try {
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'CLAIM_HOST',
+        newHostId,
+      }),
+      cache: 'no-store',
     });
-
-    client.on('message', (msgTopic, payload) => {
-      if (closed || msgTopic !== topic) return;
-      try {
-        const parsed = JSON.parse(payload.toString()) as RoomPacket;
-        if (parsed && typeof parsed === 'object' && parsed.type && parsed.messageId) {
-          params.onPacket(parsed);
-        }
-      } catch {
-        // Ignore malformed packets
-      }
-    });
-
-    client.on('offline', () => {
-      if (!closed) params.onDisconnect();
-    });
-
-    client.on('close', () => {
-      if (!closed) params.onDisconnect();
-    });
-
-    client.on('error', () => {
-      if (closed) return;
-      if (!usedFallback && brokerUrl === PRIMARY_WSS_BROKER && !client.connected) {
-        usedFallback = true;
-        if (failoverTimer) {
-          clearTimeout(failoverTimer);
-          failoverTimer = null;
-        }
-        try {
-          client.end(true);
-        } catch {
-          // Ignore
-        }
-        connectToBroker(FALLBACK_WSS_BROKER);
-      }
-    });
-  };
-
-  connectToBroker(PRIMARY_WSS_BROKER);
-
-  return {
-    publish: (packet: RoomPacket) => {
-      if (closed || !activeClient || !activeClient.connected) return;
-      try {
-        activeClient.publish(topic, JSON.stringify(packet), { qos: 1 });
-      } catch {
-        // Ignore publish errors
-      }
-    },
-    close: () => {
-      closed = true;
-      if (failoverTimer) {
-        clearTimeout(failoverTimer);
-        failoverTimer = null;
-      }
-      if (activeClient) {
-        try {
-          activeClient.end(true);
-        } catch {
-          // Ignore
-        }
-        activeClient = null;
-      }
-    },
-  };
+    if (!res.ok) return { ok: false };
+    return (await res.json()) as { ok: boolean; state?: SyncedRoomState | null };
+  } catch {
+    return { ok: false };
+  }
 }
 
 export function generateRoomCode(): string {

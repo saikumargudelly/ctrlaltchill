@@ -2,17 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  connectMqttRoomTransport,
   createGuestPeerId,
   createMessageId,
   createRoomBroadcastChannel,
+  fetchRoomSnapshot,
   getHostPeerId,
   normalizeRoomCode,
+  postClaimHost,
+  postGuestAction,
+  postHostSync,
   type ConnectionStatus,
-  type MqttRoomTransport,
+  type InboxItem,
   type RoomPacket,
   type RoomPacketBody,
   type SignalingStatus,
+  type SyncedRoomState,
 } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
 import type {
@@ -424,10 +428,14 @@ export function useRoomSync(
   ]);
   const [reactions, setReactions] = useState<EmojiReaction[]>([]);
 
-  const transportRef = useRef<MqttRoomTransport | null>(null);
   const bcRef = useRef<BroadcastChannel | null>(null);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
+  const processedInboxIdsRef = useRef<Set<string>>(new Set());
+  const localVersionRef = useRef<number>(0);
+  const lastHostSyncAtRef = useRef<number>(0);
+  const hostReadyRef = useRef<boolean>(false);
   const stateRef = useRef<RoomState>(roomState);
+  const messagesRef = useRef<ChatMessage[]>(messages);
   const selfIdRef = useRef<string>(selfId);
   const selfPlayerRef = useRef<Player>({
     id: selfId,
@@ -441,6 +449,10 @@ export function useRoomSync(
   useEffect(() => {
     stateRef.current = roomState;
   }, [roomState]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const markMessageSeen = useCallback((messageId: string): boolean => {
     const seen = seenMessageIdsRef.current;
@@ -461,25 +473,34 @@ export function useRoomSync(
         senderId: selfIdRef.current,
       };
       markMessageSeen(packet.messageId);
-      transportRef.current?.publish(packet);
       try {
         bcRef.current?.postMessage(packet);
       } catch {
         // Ignore BroadcastChannel errors
       }
+      if (!isHostMode && body.type !== 'ROOM_STATE_SYNC') {
+        void postGuestAction(normalizedCode, selfIdRef.current, body);
+      }
     },
-    [markMessageSeen]
+    [isHostMode, normalizedCode, markMessageSeen]
   );
 
   const broadcastState = useCallback(
     (next: RoomState) => {
       if (!isHostMode) return;
-      broadcastPacket({ type: 'ROOM_STATE_SYNC', state: next });
+      const synced: SyncedRoomState = {
+        ...next,
+        chatMessages: messagesRef.current.slice(-60),
+      };
+      broadcastPacket({ type: 'ROOM_STATE_SYNC', state: synced });
+      lastHostSyncAtRef.current = Date.now();
+      void postHostSync(normalizedCode, selfIdRef.current, synced);
     },
-    [isHostMode, broadcastPacket]
+    [isHostMode, normalizedCode, broadcastPacket]
   );
 
   const retryConnection = useCallback(() => {
+    localVersionRef.current = 0;
     setConnectionStatus('connecting');
     setSignalingStatus('retrying');
     setRetryNonce((n) => n + 1);
@@ -492,6 +513,7 @@ export function useRoomSync(
     } catch {
       // Ignore storage errors
     }
+    void postClaimHost(normalizedCode, hostPeerId);
     setSelfId(hostPeerId);
     selfIdRef.current = hostPeerId;
     setConnectionStatus('connecting');
@@ -597,12 +619,22 @@ export function useRoomSync(
     [broadcastState]
   );
 
-  // Initialize WSS (MQTT) + BroadcastChannel dual-channel room transport
+  // Auto-sync Host state & chat to /api/room/[code] whenever players, gameState, or messages change
+  useEffect(() => {
+    if (!isHostMode || !hostReadyRef.current) return;
+    const synced: SyncedRoomState = {
+      ...roomState,
+      chatMessages: messages.slice(-60),
+    };
+    lastHostSyncAtRef.current = Date.now();
+    void postHostSync(normalizedCode, selfIdRef.current, synced);
+  }, [roomState, messages, isHostMode, normalizedCode]);
+
+  // Initialize /api/room/[code] relay + BroadcastChannel dual-channel room sync
   useEffect(() => {
     let unmounted = false;
-    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-    let retryTimer: ReturnType<typeof setInterval> | null = null;
-    let offlineTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    hostReadyRef.current = false;
 
     const myId = isHostMode ? hostPeerId : selfIdRef.current || createGuestPeerId();
     selfIdRef.current = myId;
@@ -632,283 +664,324 @@ export function useRoomSync(
 
     const addLocalSystemMsg = (text: string): ChatMessage => {
       const msg = makeSystemMsg(text);
-      setMessages((prev) => [...prev.slice(-79), msg]);
+      setMessages((prev) => {
+        const next = [...prev.slice(-79), msg];
+        messagesRef.current = next;
+        return next;
+      });
       return msg;
     };
 
-    let syncedFromHost = isHostMode;
+    const mergeChatMessages = (incomingMsgs?: ChatMessage[]) => {
+      if (!incomingMsgs || incomingMsgs.length === 0) return;
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m.id));
+        const added = incomingMsgs.filter((m) => !existingIds.has(m.id));
+        if (added.length === 0) return prev;
+        const merged = [...prev, ...added].sort((a, b) => a.timestamp - b.timestamp);
+        const sliced = merged.slice(-80);
+        messagesRef.current = sliced;
+        return sliced;
+      });
+    };
 
-    if (isHostMode) {
-      const next: RoomState = {
-        ...stateRef.current,
-        hostId: myId,
-        players: { ...stateRef.current.players, [myId]: me },
-      };
-      stateRef.current = next;
-      setRoomState(next);
-      setConnectionStatus('connected');
-    } else {
-      const initialGuestState: RoomState = {
-        ...stateRef.current,
-        hostId: hostPeerId,
-        players: { [myId]: me },
-      };
-      stateRef.current = initialGuestState;
-      setRoomState(initialGuestState);
-      setConnectionStatus('connecting');
-    }
-
-    const handlePacket = (packet: RoomPacket) => {
-      if (unmounted || !packet || typeof packet !== 'object') return;
-      if (packet.senderId === selfIdRef.current) return;
-      if (!markMessageSeen(packet.messageId)) return;
-
-      if (isHostMode) {
-        switch (packet.type) {
-          case 'JOIN_REQUEST': {
-            const prev = stateRef.current;
-            const isNew = !prev.players[packet.player.id];
-            const next: RoomState = {
-              ...prev,
-              hostId: selfIdRef.current,
-              players: { ...prev.players, [packet.player.id]: packet.player },
-            };
-            stateRef.current = next;
-            setRoomState(next);
-            broadcastState(next);
-
-            if (isNew && packet.player.id !== selfIdRef.current) {
-              const sysMsg = addLocalSystemMsg(`${packet.player.name} joined the table`);
-              broadcastPacket({ type: 'CHAT', message: sysMsg });
-              audioEngine.playUiPop(620);
-            }
-            break;
-          }
-          case 'PROFILE_UPDATE': {
-            const prev = stateRef.current;
-            const next: RoomState = {
-              ...prev,
-              players: { ...prev.players, [packet.player.id]: packet.player },
-            };
-            stateRef.current = next;
-            setRoomState(next);
-            broadcastState(next);
-            break;
-          }
-          case 'PLAYER_LEFT': {
-            const prev = stateRef.current;
-            const leaving = prev.players[packet.playerId];
-            if (!leaving) return;
-            const nextPlayers = { ...prev.players };
-            delete nextPlayers[packet.playerId];
-            const next: RoomState = {
-              ...prev,
-              players: nextPlayers,
-            };
-            stateRef.current = next;
-            setRoomState(next);
-            broadcastState(next);
-            const sysMsg = addLocalSystemMsg(`${leaving.name} left the table.`);
-            broadcastPacket({ type: 'CHAT', message: sysMsg });
-            break;
-          }
-          case 'GAME_ACTION': {
-            applyActionLocally(packet.action, packet.senderId, true);
-            break;
-          }
-          case 'CHAT': {
-            setMessages((prev) => {
-              if (prev.some((m) => m.id === packet.message.id)) return prev;
-              return [...prev.slice(-79), packet.message];
-            });
-            audioEngine.playUiPop(480);
-            break;
-          }
-          case 'REACTION': {
-            setReactions((prev) => [...prev.slice(-24), packet.reaction]);
-            audioEngine.playUiPop(720);
-            break;
-          }
-        }
-        return;
-      }
-
-      // Guest packet handling
-      switch (packet.type) {
-        case 'HOST_ALIVE': {
-          if (!syncedFromHost) {
-            if (offlineTimer) {
-              clearTimeout(offlineTimer);
-              offlineTimer = null;
-            }
-            broadcastPacket({ type: 'JOIN_REQUEST', player: selfPlayerRef.current });
-          }
-          break;
-        }
-        case 'HOST_LEFT': {
-          setConnectionStatus('offline');
-          addLocalSystemMsg('Host left the room.');
-          break;
-        }
-        case 'ROOM_STATE_SYNC': {
-          if (!syncedFromHost) {
-            syncedFromHost = true;
-            if (retryTimer) {
-              clearInterval(retryTimer);
-              retryTimer = null;
-            }
-            if (offlineTimer) {
-              clearTimeout(offlineTimer);
-              offlineTimer = null;
-            }
-            setConnectionStatus('connected');
-            addLocalSystemMsg(`Connected to Room ${normalizedCode}.`);
-          }
-          const incoming = packet.state;
+    const processHostPayload = (payload: RoomPacketBody, senderId: string) => {
+      if (unmounted || !payload || typeof payload !== 'object') return;
+      switch (payload.type) {
+        case 'JOIN_REQUEST': {
+          const prev = stateRef.current;
+          const isNew = !prev.players[payload.player.id];
           const next: RoomState = {
-            ...incoming,
-            players: {
-              ...incoming.players,
-              [selfIdRef.current]:
-                incoming.players[selfIdRef.current] ?? selfPlayerRef.current,
-            },
+            ...prev,
+            hostId: selfIdRef.current,
+            players: { ...prev.players, [payload.player.id]: payload.player },
           };
           stateRef.current = next;
           setRoomState(next);
+
+          if (isNew && payload.player.id !== selfIdRef.current) {
+            addLocalSystemMsg(`${payload.player.name} joined the table`);
+            audioEngine.playUiPop(620);
+          }
+          broadcastState(next);
+          break;
+        }
+        case 'PROFILE_UPDATE': {
+          const prev = stateRef.current;
+          const next: RoomState = {
+            ...prev,
+            players: { ...prev.players, [payload.player.id]: payload.player },
+          };
+          stateRef.current = next;
+          setRoomState(next);
+          broadcastState(next);
+          break;
+        }
+        case 'PLAYER_LEFT': {
+          const prev = stateRef.current;
+          const leaving = prev.players[payload.playerId];
+          if (!leaving) return;
+          const nextPlayers = { ...prev.players };
+          delete nextPlayers[payload.playerId];
+          const next: RoomState = {
+            ...prev,
+            players: nextPlayers,
+          };
+          stateRef.current = next;
+          setRoomState(next);
+          addLocalSystemMsg(`${leaving.name} left the table.`);
+          broadcastState(next);
           break;
         }
         case 'GAME_ACTION': {
-          applyActionLocally(packet.action, packet.senderId, false);
+          applyActionLocally(payload.action, senderId, true);
           break;
         }
-        case 'CHAT': {
+        case 'CHAT_MESSAGE': {
           setMessages((prev) => {
-            if (prev.some((m) => m.id === packet.message.id)) return prev;
-            return [...prev.slice(-79), packet.message];
+            if (prev.some((m) => m.id === payload.message.id)) return prev;
+            const next = [...prev.slice(-79), payload.message];
+            messagesRef.current = next;
+            return next;
           });
           audioEngine.playUiPop(480);
           break;
         }
         case 'REACTION': {
-          setReactions((prev) => [...prev.slice(-24), packet.reaction]);
+          setReactions((prev) => [...prev.slice(-24), payload.reaction]);
           audioEngine.playUiPop(720);
           break;
         }
       }
     };
 
-    if (bc) {
-      bc.onmessage = (ev: MessageEvent<RoomPacket>) => {
-        handlePacket(ev.data);
+    const processHostInbox = (inbox?: InboxItem[]) => {
+      if (!inbox || inbox.length === 0) return;
+      for (const item of inbox) {
+        if (processedInboxIdsRef.current.has(item.id)) continue;
+        processedInboxIdsRef.current.add(item.id);
+        if (processedInboxIdsRef.current.size > 500) {
+          const oldest = processedInboxIdsRef.current.values().next().value;
+          if (oldest) processedInboxIdsRef.current.delete(oldest);
+        }
+        if (item.senderId === selfIdRef.current) continue;
+        processHostPayload(item.payload, item.senderId);
+      }
+    };
+
+    if (isHostMode) {
+      const initialNext: RoomState = {
+        ...stateRef.current,
+        hostId: myId,
+        players: { ...stateRef.current.players, [myId]: me },
+      };
+      stateRef.current = initialNext;
+      setRoomState(initialNext);
+      setConnectionStatus('connecting');
+      setSignalingStatus('retrying');
+
+      if (bc) {
+        bc.onmessage = (ev: MessageEvent<RoomPacket>) => {
+          const pkt = ev.data;
+          if (!pkt || pkt.senderId === selfIdRef.current) return;
+          if (!markMessageSeen(pkt.messageId)) return;
+          processHostPayload(pkt, pkt.senderId);
+        };
+      }
+
+      const initialSynced: SyncedRoomState = {
+        ...initialNext,
+        chatMessages: messagesRef.current.slice(-60),
+      };
+      lastHostSyncAtRef.current = Date.now();
+
+      void postHostSync(normalizedCode, myId, initialSynced).then((res) => {
+        if (unmounted) return;
+        if (res.ok) {
+          hostReadyRef.current = true;
+          setConnectionStatus('connected');
+          setSignalingStatus('ready');
+          processHostInbox(res.inbox);
+        } else {
+          setSignalingStatus('retrying');
+        }
+      });
+
+      pollTimer = setInterval(async () => {
+        if (unmounted) return;
+        const snapshot = await fetchRoomSnapshot(normalizedCode);
+        if (unmounted) return;
+
+        if (snapshot && snapshot.exists) {
+          if (!hostReadyRef.current) {
+            hostReadyRef.current = true;
+            setConnectionStatus('connected');
+            setSignalingStatus('ready');
+          }
+          processHostInbox(snapshot.inbox);
+          if (Date.now() - lastHostSyncAtRef.current > 6000) {
+            const heartbeatSynced: SyncedRoomState = {
+              ...stateRef.current,
+              chatMessages: messagesRef.current.slice(-60),
+            };
+            lastHostSyncAtRef.current = Date.now();
+            void postHostSync(normalizedCode, myId, heartbeatSynced);
+          }
+        } else {
+          // Re-create room record if it expired or cold-started
+          const synced: SyncedRoomState = {
+            ...stateRef.current,
+            chatMessages: messagesRef.current.slice(-60),
+          };
+          lastHostSyncAtRef.current = Date.now();
+          const res = await postHostSync(normalizedCode, myId, synced);
+          if (!unmounted && res.ok) {
+            hostReadyRef.current = true;
+            setConnectionStatus('connected');
+            setSignalingStatus('ready');
+          }
+        }
+      }, 800);
+
+      return () => {
+        unmounted = true;
+        hostReadyRef.current = false;
+        if (pollTimer) clearInterval(pollTimer);
+        if (bc) {
+          bc.onmessage = null;
+          bc.close();
+        }
+        bcRef.current = null;
       };
     }
 
-    const willPacket: RoomPacket = isHostMode
-      ? {
-          messageId: createMessageId(),
-          senderId: myId,
-          type: 'HOST_LEFT',
-          roomCode: normalizedCode,
-        }
-      : {
-          messageId: createMessageId(),
-          senderId: myId,
-          type: 'PLAYER_LEFT',
-          playerId: myId,
-        };
+    // Guest Loop
+    let hasSyncedOnce = false;
+    let notFoundCount = 0;
 
-    const transport = connectMqttRoomTransport({
-      roomCode: normalizedCode,
-      clientId: myId,
-      willPacket,
-      onConnect: () => {
-        if (unmounted) return;
+    const initialGuestState: RoomState = {
+      ...stateRef.current,
+      hostId: hostPeerId,
+      players: { [myId]: me },
+    };
+    stateRef.current = initialGuestState;
+    setRoomState(initialGuestState);
+    setConnectionStatus('connecting');
+    setSignalingStatus('retrying');
+
+    const applyIncomingState = (incoming: SyncedRoomState, version?: number) => {
+      if (typeof version === 'number') {
+        if (version <= localVersionRef.current) return;
+        localVersionRef.current = version;
+      }
+      if (!hasSyncedOnce) {
+        hasSyncedOnce = true;
+        setConnectionStatus('connected');
         setSignalingStatus('ready');
+        addLocalSystemMsg(`Connected to Room ${normalizedCode}.`);
+      }
+      const next: RoomState = {
+        ...incoming,
+        players: {
+          ...incoming.players,
+          [selfIdRef.current]:
+            incoming.players[selfIdRef.current] ?? selfPlayerRef.current,
+        },
+      };
+      stateRef.current = next;
+      setRoomState(next);
+      mergeChatMessages(incoming.chatMessages);
+    };
 
-        if (isHostMode) {
-          setConnectionStatus('connected');
-          broadcastPacket({
-            type: 'HOST_ALIVE',
-            hostId: myId,
-            roomCode: normalizedCode,
-            timestamp: Date.now(),
-          });
-          broadcastState(stateRef.current);
-
-          if (heartbeatTimer) clearInterval(heartbeatTimer);
-          heartbeatTimer = setInterval(() => {
-            if (unmounted) return;
-            broadcastPacket({
-              type: 'HOST_ALIVE',
-              hostId: myId,
-              roomCode: normalizedCode,
-              timestamp: Date.now(),
-            });
-          }, 2500);
-        } else {
-          // Guest: immediately publish JOIN_REQUEST and retry every 1.2s up to 6 times
-          let attempts = 0;
-          const MAX_ATTEMPTS = 6;
-          broadcastPacket({ type: 'JOIN_REQUEST', player: selfPlayerRef.current });
-
-          if (retryTimer) clearInterval(retryTimer);
-          retryTimer = setInterval(() => {
-            if (unmounted || syncedFromHost) {
-              if (retryTimer) clearInterval(retryTimer);
-              return;
-            }
-            attempts += 1;
-            if (attempts >= MAX_ATTEMPTS) {
-              if (retryTimer) clearInterval(retryTimer);
-              retryTimer = null;
-              return;
-            }
-            broadcastPacket({ type: 'JOIN_REQUEST', player: selfPlayerRef.current });
-          }, 1200);
+    if (bc) {
+      bc.onmessage = (ev: MessageEvent<RoomPacket>) => {
+        const pkt = ev.data;
+        if (unmounted || !pkt || pkt.senderId === selfIdRef.current) return;
+        if (!markMessageSeen(pkt.messageId)) return;
+        switch (pkt.type) {
+          case 'ROOM_STATE_SYNC':
+            applyIncomingState(pkt.state);
+            break;
+          case 'GAME_ACTION':
+            applyActionLocally(pkt.action, pkt.senderId, false);
+            break;
+          case 'CHAT_MESSAGE':
+            mergeChatMessages([pkt.message]);
+            audioEngine.playUiPop(480);
+            break;
+          case 'REACTION':
+            setReactions((prev) => [...prev.slice(-24), pkt.reaction]);
+            audioEngine.playUiPop(720);
+            break;
         }
-      },
-      onDisconnect: () => {
-        if (unmounted) return;
-        setSignalingStatus('retrying');
-      },
-      onPacket: handlePacket,
-    });
-
-    transportRef.current = transport;
-
-    // Guest: also try BroadcastChannel immediately + 8s offline fallback timer
-    if (!isHostMode) {
-      broadcastPacket({ type: 'JOIN_REQUEST', player: selfPlayerRef.current });
-      offlineTimer = setTimeout(() => {
-        if (!unmounted && !syncedFromHost) {
-          setConnectionStatus('offline');
-        }
-      }, 8000);
+      };
     }
 
-    const handleBeforeUnload = () => {
-      if (isHostMode) {
-        broadcastPacket({ type: 'HOST_LEFT', roomCode: normalizedCode });
-      } else {
-        broadcastPacket({ type: 'PLAYER_LEFT', playerId: myId });
+    const sendJoinRequest = async () => {
+      const res = await postGuestAction(normalizedCode, myId, {
+        type: 'JOIN_REQUEST',
+        player: selfPlayerRef.current,
+      });
+      if (unmounted) return;
+      if (res.ok) {
+        notFoundCount = 0;
+        if (res.state) {
+          applyIncomingState(res.state, res.version);
+        } else {
+          setConnectionStatus('connected');
+          setSignalingStatus('ready');
+        }
+      } else if (res.status === 404) {
+        notFoundCount += 1;
+        if (notFoundCount >= 3 && !hasSyncedOnce) {
+          setConnectionStatus('offline');
+          setSignalingStatus('offline');
+        }
       }
-      transport.close();
+    };
+
+    void sendJoinRequest();
+
+    pollTimer = setInterval(async () => {
+      if (unmounted) return;
+      const snapshot = await fetchRoomSnapshot(normalizedCode);
+      if (unmounted) return;
+
+      if (!snapshot || !snapshot.exists) {
+        notFoundCount += 1;
+        if (notFoundCount >= 3) {
+          setConnectionStatus('offline');
+          setSignalingStatus('offline');
+        }
+        return;
+      }
+
+      notFoundCount = 0;
+      if (!hasSyncedOnce) {
+        void sendJoinRequest();
+      }
+      if (snapshot.state && snapshot.version > localVersionRef.current) {
+        applyIncomingState(snapshot.state, snapshot.version);
+      }
+    }, 800);
+
+    const handleBeforeUnload = () => {
+      void postGuestAction(normalizedCode, myId, {
+        type: 'PLAYER_LEFT',
+        playerId: myId,
+      });
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
       unmounted = true;
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
-      if (retryTimer) clearInterval(retryTimer);
-      if (offlineTimer) clearTimeout(offlineTimer);
+      if (pollTimer) clearInterval(pollTimer);
       if (bc) {
         bc.onmessage = null;
         bc.close();
       }
       bcRef.current = null;
-      transport.close();
-      transportRef.current = null;
     };
   }, [
     normalizedCode,
@@ -919,7 +992,6 @@ export function useRoomSync(
     retryNonce,
     markMessageSeen,
     applyActionLocally,
-    broadcastPacket,
     broadcastState,
   ]);
 
@@ -951,7 +1023,7 @@ export function useRoomSync(
         timestamp: Date.now(),
       };
       setMessages((prev) => [...prev.slice(-79), msg]);
-      broadcastPacket({ type: 'CHAT', message: msg });
+      broadcastPacket({ type: 'CHAT_MESSAGE', message: msg });
       audioEngine.playUiPop(540);
     },
     [broadcastPacket]
