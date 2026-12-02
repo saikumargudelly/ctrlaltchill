@@ -60,6 +60,7 @@ export default function LandingPage() {
     const code = generateRoomCode();
     try {
       sessionStorage.setItem(`isRoomCreator:${code}`, 'true');
+      localStorage.setItem('unwind_host_room', code);
     } catch {
       // Ignore storage access errors
     }
@@ -77,6 +78,9 @@ export default function LandingPage() {
     persistProfile();
     try {
       sessionStorage.removeItem(`isRoomCreator:${cleaned}`);
+      if (localStorage.getItem('unwind_host_room') === cleaned) {
+        localStorage.removeItem('unwind_host_room');
+      }
     } catch {
       // Ignore storage access errors
     }

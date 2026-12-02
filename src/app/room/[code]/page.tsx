@@ -52,10 +52,13 @@ export default function RoomPage() {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('host') === '1') {
         sessionStorage.setItem(`isRoomCreator:${code}`, 'true');
+        localStorage.setItem('unwind_host_room', code);
         window.history.replaceState(null, '', `/room/${code}`);
       }
 
-      isCreator = sessionStorage.getItem(`isRoomCreator:${code}`) === 'true';
+      isCreator =
+        sessionStorage.getItem(`isRoomCreator:${code}`) === 'true' ||
+        localStorage.getItem('unwind_host_room') === code;
 
       const lsName = localStorage.getItem('unwind_nickname');
       const lsAvatar = localStorage.getItem('unwind_avatar');

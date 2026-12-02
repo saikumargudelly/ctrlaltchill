@@ -97,6 +97,7 @@ export function RoomShell({ sync }: RoomShellProps) {
     const newCode = generateRoomCode();
     try {
       sessionStorage.setItem(`isRoomCreator:${newCode}`, 'true');
+      localStorage.setItem('unwind_host_room', newCode);
     } catch {
       // Ignore storage errors
     }
@@ -459,22 +460,35 @@ export function RoomShell({ sync }: RoomShellProps) {
                       </p>
                     </div>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={sync.retryConnection}
+                        className="retro-btn flex min-h-[40px] items-center justify-center gap-1.5 px-3 py-2 font-pixel text-[10px] uppercase text-[#E6E8EC]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>RETRY</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCreateNewRoom}
+                        className="retro-btn-amber flex min-h-[40px] items-center justify-center gap-1.5 px-3 py-2 font-pixel text-[10px] font-bold uppercase"
+                      >
+                        <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                        <span>CREATE NEW ROOM</span>
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={sync.retryConnection}
-                      className="retro-btn flex min-h-[40px] items-center justify-center gap-1.5 px-3 py-2 font-pixel text-[10px] uppercase text-[#E6E8EC]"
+                      onClick={() => {
+                        audioEngine.playCombo();
+                        sync.claimHost();
+                      }}
+                      className="retro-btn flex min-h-[40px] w-full items-center justify-center gap-1.5 px-3 py-2 font-pixel text-[10px] uppercase text-[#8CE070]"
                     >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>RETRY</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCreateNewRoom}
-                      className="retro-btn-amber flex min-h-[40px] items-center justify-center gap-1.5 px-3 py-2 font-pixel text-[10px] font-bold uppercase"
-                    >
-                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                      <span>CREATE NEW ROOM</span>
+                      <Crown className="h-3.5 w-3.5" />
+                      <span>CLAIM HOST FOR THIS ROOM</span>
                     </button>
                   </div>
                 </div>

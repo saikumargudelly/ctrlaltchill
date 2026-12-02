@@ -5,8 +5,10 @@ import type Peer from 'peerjs';
 import type { DataConnection } from 'peerjs';
 import {
   createGuestPeerId,
-  createPeerInstance,
+  createRoomBroadcastChannel,
+  destroyCachedPeer,
   getHostPeerId,
+  getOrCreatePeer,
   sendPacket,
   type ConnectionStatus,
   type P2PPacket,
@@ -373,6 +375,7 @@ export interface RoomSyncContext {
   isConnected: boolean;
   connectionStatus: ConnectionStatus;
   retryConnection: () => void;
+  claimHost: () => void;
   isHost: boolean;
   roomState: RoomState;
   playerList: Player[];
@@ -396,6 +399,7 @@ export function useRoomSync(
   const normalizedCode = roomCode.toUpperCase();
   const hostPeerId = useMemo(() => getHostPeerId(normalizedCode), [normalizedCode]);
 
+  const [isHostMode, setIsHostMode] = useState(isCreator);
   const [selfId, setSelfId] = useState<string>(() =>
     isCreator ? hostPeerId : 'local-pending'
   );
@@ -418,6 +422,7 @@ export function useRoomSync(
   const [reactions, setReactions] = useState<EmojiReaction[]>([]);
 
   const peerRef = useRef<Peer | null>(null);
+  const bcRef = useRef<BroadcastChannel | null>(null);
   const guestConnsRef = useRef<Map<string, DataConnection>>(new Map());
   const hostConnRef = useRef<DataConnection | null>(null);
   const stateRef = useRef<RoomState>(roomState);
@@ -437,7 +442,7 @@ export function useRoomSync(
 
   const broadcastPacket = useCallback(
     (packet: P2PPacket, excludePeerId?: string) => {
-      if (isCreator) {
+      if (isHostMode) {
         guestConnsRef.current.forEach((conn, peerId) => {
           if (excludePeerId && peerId === excludePeerId) return;
           sendPacket(conn, packet);
@@ -445,13 +450,18 @@ export function useRoomSync(
       } else {
         sendPacket(hostConnRef.current, packet);
       }
+      try {
+        bcRef.current?.postMessage(packet);
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
     },
-    [isCreator]
+    [isHostMode]
   );
 
   const broadcastState = useCallback(
     (next: RoomState, targetPeerId?: string) => {
-      if (!isCreator) return;
+      if (!isHostMode) return;
       const packet: P2PPacket = { type: 'ROOM_STATE_SYNC', state: next };
       if (targetPeerId) {
         sendPacket(guestConnsRef.current.get(targetPeerId), packet);
@@ -460,14 +470,32 @@ export function useRoomSync(
           sendPacket(conn, packet);
         });
       }
+      try {
+        bcRef.current?.postMessage(packet);
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
     },
-    [isCreator]
+    [isHostMode]
   );
 
   const retryConnection = useCallback(() => {
     setConnectionStatus('connecting');
     setRetryNonce((n) => n + 1);
   }, []);
+
+  const claimHost = useCallback(() => {
+    try {
+      sessionStorage.setItem(`isRoomCreator:${normalizedCode}`, 'true');
+      localStorage.setItem('unwind_host_room', normalizedCode);
+    } catch {
+      // Ignore storage errors
+    }
+    destroyCachedPeer(normalizedCode);
+    setConnectionStatus('connecting');
+    setIsHostMode(true);
+    setRetryNonce((n) => n + 1);
+  }, [normalizedCode]);
 
   const applyActionLocally = useCallback(
     (action: GameActionPayload, senderPeerId: string, shouldBroadcastHostState: boolean) => {
@@ -566,7 +594,7 @@ export function useRoomSync(
     [broadcastState]
   );
 
-  // Initialize PeerJS Host or Guest connection
+  // Initialize PeerJS Host or Guest connection + BroadcastChannel dual-channel sync
   useEffect(() => {
     let unmounted = false;
     let retryTimer: ReturnType<typeof setInterval> | null = null;
@@ -574,9 +602,12 @@ export function useRoomSync(
     guestConns.clear();
     hostConnRef.current = null;
 
-    const myPeerId = isCreator ? hostPeerId : createGuestPeerId();
-    const peer = createPeerInstance(myPeerId);
+    const myPeerId = isHostMode ? hostPeerId : createGuestPeerId();
+    const peer = getOrCreatePeer(normalizedCode, myPeerId);
     peerRef.current = peer;
+
+    const bc = createRoomBroadcastChannel(normalizedCode);
+    bcRef.current = bc;
 
     const makeSystemMsg = (text: string): ChatMessage => ({
       id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -594,8 +625,69 @@ export function useRoomSync(
       return msg;
     };
 
-    if (isCreator) {
-      peer.on('open', (id) => {
+    const handleBeforeUnload = () => {
+      destroyCachedPeer(normalizedCode);
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    if (isHostMode) {
+      const handleHostPacket = (packet: P2PPacket, sourcePeerId?: string) => {
+        if (!packet || typeof packet !== 'object') return;
+        switch (packet.type) {
+          case 'JOIN_REQUEST': {
+            const prev = stateRef.current;
+            const isNew = !prev.players[packet.player.id];
+            const next: RoomState = {
+              ...prev,
+              hostId: selfIdRef.current,
+              players: { ...prev.players, [packet.player.id]: packet.player },
+            };
+            stateRef.current = next;
+            setRoomState(next);
+            broadcastState(next);
+
+            if (isNew && packet.player.id !== selfIdRef.current) {
+              const sysMsg = addLocalSystemMsg(`${packet.player.name} joined the table`);
+              broadcastPacket({ type: 'CHAT', message: sysMsg });
+              audioEngine.playUiPop(620);
+            }
+            break;
+          }
+          case 'PROFILE_UPDATE': {
+            const prev = stateRef.current;
+            const next: RoomState = {
+              ...prev,
+              players: { ...prev.players, [packet.player.id]: packet.player },
+            };
+            stateRef.current = next;
+            setRoomState(next);
+            broadcastState(next);
+            break;
+          }
+          case 'GAME_ACTION': {
+            applyActionLocally(packet.action, packet.senderId, true);
+            broadcastPacket(packet, sourcePeerId);
+            break;
+          }
+          case 'CHAT': {
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === packet.message.id)) return prev;
+              return [...prev.slice(-79), packet.message];
+            });
+            audioEngine.playUiPop(480);
+            broadcastPacket(packet, sourcePeerId);
+            break;
+          }
+          case 'REACTION': {
+            setReactions((prev) => [...prev.slice(-24), packet.reaction]);
+            audioEngine.playUiPop(720);
+            broadcastPacket(packet, sourcePeerId);
+            break;
+          }
+        }
+      };
+
+      const onHostOpen = (id: string) => {
         if (unmounted) return;
         selfIdRef.current = id;
         setSelfId(id);
@@ -617,9 +709,10 @@ export function useRoomSync(
         };
         stateRef.current = next;
         setRoomState(next);
-      });
+        broadcastState(next);
+      };
 
-      peer.on('connection', (conn) => {
+      const onHostConnection = (conn: DataConnection) => {
         if (unmounted) {
           conn.close();
           return;
@@ -628,58 +721,7 @@ export function useRoomSync(
 
         conn.on('data', (raw) => {
           if (unmounted) return;
-          const packet = raw as P2PPacket;
-          if (!packet || typeof packet !== 'object') return;
-
-          switch (packet.type) {
-            case 'JOIN_REQUEST': {
-              const prev = stateRef.current;
-              const isNew = !prev.players[packet.player.id];
-              const next: RoomState = {
-                ...prev,
-                hostId: selfIdRef.current,
-                players: { ...prev.players, [packet.player.id]: packet.player },
-              };
-              stateRef.current = next;
-              setRoomState(next);
-              broadcastState(next);
-
-              if (isNew && packet.player.id !== selfIdRef.current) {
-                const sysMsg = addLocalSystemMsg(`${packet.player.name} joined the table`);
-                broadcastPacket({ type: 'CHAT', message: sysMsg });
-                audioEngine.playUiPop(620);
-              }
-              break;
-            }
-            case 'PROFILE_UPDATE': {
-              const prev = stateRef.current;
-              const next: RoomState = {
-                ...prev,
-                players: { ...prev.players, [packet.player.id]: packet.player },
-              };
-              stateRef.current = next;
-              setRoomState(next);
-              broadcastState(next);
-              break;
-            }
-            case 'GAME_ACTION': {
-              applyActionLocally(packet.action, packet.senderId, true);
-              broadcastPacket(packet, conn.peer);
-              break;
-            }
-            case 'CHAT': {
-              setMessages((prev) => [...prev.slice(-79), packet.message]);
-              audioEngine.playUiPop(480);
-              broadcastPacket(packet, conn.peer);
-              break;
-            }
-            case 'REACTION': {
-              setReactions((prev) => [...prev.slice(-24), packet.reaction]);
-              audioEngine.playUiPop(720);
-              broadcastPacket(packet, conn.peer);
-              break;
-            }
-          }
+          handleHostPacket(raw as P2PPacket, conn.peer);
         });
 
         conn.on('close', () => {
@@ -700,171 +742,233 @@ export function useRoomSync(
           const sysMsg = addLocalSystemMsg(`${leaving.name} left the table.`);
           broadcastPacket({ type: 'CHAT', message: sysMsg });
         });
-      });
+      };
 
-      peer.on('error', (err) => {
+      const onHostError = (err: { type?: string }) => {
         if (unmounted) return;
         if (err.type === 'unavailable-id') {
           addLocalSystemMsg('Host slot busy — retrying room registration...');
         }
-      });
-    } else {
-      let syncedFromHost = false;
-      let attempts = 0;
-      const MAX_ATTEMPTS = 8;
-
-      const connectToHost = () => {
-        if (unmounted || syncedFromHost) return;
-        const conn = peer.connect(hostPeerId, { reliable: true });
-        hostConnRef.current = conn;
-
-        conn.on('open', () => {
-          if (unmounted || syncedFromHost) return;
-          sendPacket(conn, { type: 'JOIN_REQUEST', player: selfPlayerRef.current });
-        });
-
-        conn.on('data', (raw) => {
-          if (unmounted) return;
-          const packet = raw as P2PPacket;
-          if (!packet || typeof packet !== 'object') return;
-
-          switch (packet.type) {
-            case 'ROOM_STATE_SYNC': {
-              if (!syncedFromHost) {
-                syncedFromHost = true;
-                if (retryTimer) {
-                  clearInterval(retryTimer);
-                  retryTimer = null;
-                }
-                setConnectionStatus('connected');
-                addLocalSystemMsg(`Connected to Room ${normalizedCode}.`);
-              }
-              const incoming = packet.state;
-              const next: RoomState = {
-                ...incoming,
-                players: {
-                  ...incoming.players,
-                  [selfIdRef.current]:
-                    incoming.players[selfIdRef.current] ?? selfPlayerRef.current,
-                },
-              };
-              stateRef.current = next;
-              setRoomState(next);
-              break;
-            }
-            case 'GAME_ACTION': {
-              applyActionLocally(packet.action, packet.senderId, false);
-              break;
-            }
-            case 'CHAT': {
-              setMessages((prev) => {
-                if (prev.some((m) => m.id === packet.message.id)) return prev;
-                return [...prev.slice(-79), packet.message];
-              });
-              audioEngine.playUiPop(480);
-              break;
-            }
-            case 'REACTION': {
-              setReactions((prev) => [...prev.slice(-24), packet.reaction]);
-              audioEngine.playUiPop(720);
-              break;
-            }
-          }
-        });
-
-        conn.on('close', () => {
-          if (unmounted) return;
-          if (syncedFromHost) {
-            setConnectionStatus('offline');
-            addLocalSystemMsg('Disconnected from Host.');
-          }
-        });
       };
 
-      peer.on('open', (id) => {
-        if (unmounted) return;
-        selfIdRef.current = id;
-        setSelfId(id);
-        setConnectionStatus('connecting');
-
-        const me: Player = {
-          id,
-          name: initialName || 'Guest',
-          avatar: initialAvatar,
-          joinedAt: Date.now(),
-          score: 0,
+      if (bc) {
+        bc.onmessage = (ev: MessageEvent<P2PPacket>) => {
+          if (!unmounted) handleHostPacket(ev.data);
         };
-        selfPlayerRef.current = me;
+      }
 
-        const initialGuestState: RoomState = {
-          ...stateRef.current,
-          hostId: hostPeerId,
-          players: { [id]: me },
-        };
-        stateRef.current = initialGuestState;
-        setRoomState(initialGuestState);
+      peer.on('open', onHostOpen);
+      peer.on('connection', onHostConnection);
+      peer.on('error', onHostError);
 
-        connectToHost();
+      if (peer.open && peer.id) {
+        onHostOpen(peer.id);
+      }
 
-        retryTimer = setInterval(() => {
-          if (unmounted || syncedFromHost) {
-            if (retryTimer) clearInterval(retryTimer);
-            return;
+      return () => {
+        unmounted = true;
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+        peer.off('open', onHostOpen);
+        peer.off('connection', onHostConnection);
+        peer.off('error', onHostError);
+        if (bc) {
+          bc.onmessage = null;
+          bc.close();
+        }
+        bcRef.current = null;
+        guestConns.forEach((c) => {
+          try {
+            c.close();
+          } catch {
+            // Ignore
           }
-          attempts += 1;
-          if (attempts >= MAX_ATTEMPTS) {
-            if (retryTimer) clearInterval(retryTimer);
-            retryTimer = null;
-            setConnectionStatus('offline');
-            return;
+        });
+        guestConns.clear();
+        peerRef.current = null;
+      };
+    }
+
+    // Guest flow
+    let syncedFromHost = false;
+    let attempts = 0;
+    const MAX_ATTEMPTS = 4;
+
+    const handleGuestPacket = (packet: P2PPacket) => {
+      if (!packet || typeof packet !== 'object') return;
+      switch (packet.type) {
+        case 'ROOM_STATE_SYNC': {
+          if (!syncedFromHost) {
+            syncedFromHost = true;
+            if (retryTimer) {
+              clearInterval(retryTimer);
+              retryTimer = null;
+            }
+            setConnectionStatus('connected');
+            addLocalSystemMsg(`Connected to Room ${normalizedCode}.`);
           }
-          if (hostConnRef.current && hostConnRef.current.open) {
-            sendPacket(hostConnRef.current, {
-              type: 'JOIN_REQUEST',
-              player: selfPlayerRef.current,
-            });
-          } else {
-            connectToHost();
-          }
-        }, 1500);
+          const incoming = packet.state;
+          const next: RoomState = {
+            ...incoming,
+            players: {
+              ...incoming.players,
+              [selfIdRef.current]:
+                incoming.players[selfIdRef.current] ?? selfPlayerRef.current,
+            },
+          };
+          stateRef.current = next;
+          setRoomState(next);
+          break;
+        }
+        case 'GAME_ACTION': {
+          applyActionLocally(packet.action, packet.senderId, false);
+          break;
+        }
+        case 'CHAT': {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === packet.message.id)) return prev;
+            return [...prev.slice(-79), packet.message];
+          });
+          audioEngine.playUiPop(480);
+          break;
+        }
+        case 'REACTION': {
+          setReactions((prev) => [...prev.slice(-24), packet.reaction]);
+          audioEngine.playUiPop(720);
+          break;
+        }
+      }
+    };
+
+    const connectToHost = () => {
+      if (unmounted || syncedFromHost) return;
+      const conn = peer.connect(hostPeerId, { reliable: true });
+      hostConnRef.current = conn;
+
+      conn.on('open', () => {
+        if (unmounted || syncedFromHost) return;
+        sendPacket(conn, { type: 'JOIN_REQUEST', player: selfPlayerRef.current });
       });
 
-      peer.on('error', (err) => {
+      conn.on('data', (raw) => {
         if (unmounted) return;
-        if (err.type === 'peer-unavailable' && attempts >= MAX_ATTEMPTS) {
+        handleGuestPacket(raw as P2PPacket);
+      });
+
+      conn.on('close', () => {
+        if (unmounted) return;
+        if (syncedFromHost) {
           setConnectionStatus('offline');
+          addLocalSystemMsg('Disconnected from Host.');
         }
       });
+    };
+
+    const onGuestOpen = (id: string) => {
+      if (unmounted) return;
+      selfIdRef.current = id;
+      setSelfId(id);
+      setConnectionStatus('connecting');
+
+      const me: Player = {
+        id,
+        name: initialName || 'Guest',
+        avatar: initialAvatar,
+        joinedAt: Date.now(),
+        score: 0,
+      };
+      selfPlayerRef.current = me;
+
+      const initialGuestState: RoomState = {
+        ...stateRef.current,
+        hostId: hostPeerId,
+        players: { [id]: me },
+      };
+      stateRef.current = initialGuestState;
+      setRoomState(initialGuestState);
+
+      try {
+        bc?.postMessage({ type: 'JOIN_REQUEST', player: me } satisfies P2PPacket);
+      } catch {
+        // Ignore
+      }
+
+      connectToHost();
+
+      if (retryTimer) clearInterval(retryTimer);
+      retryTimer = setInterval(() => {
+        if (unmounted || syncedFromHost) {
+          if (retryTimer) clearInterval(retryTimer);
+          return;
+        }
+        attempts += 1;
+        if (attempts >= MAX_ATTEMPTS) {
+          if (retryTimer) clearInterval(retryTimer);
+          retryTimer = null;
+          setConnectionStatus('offline');
+          return;
+        }
+        try {
+          bc?.postMessage({
+            type: 'JOIN_REQUEST',
+            player: selfPlayerRef.current,
+          } satisfies P2PPacket);
+        } catch {
+          // Ignore
+        }
+        if (hostConnRef.current && hostConnRef.current.open) {
+          sendPacket(hostConnRef.current, {
+            type: 'JOIN_REQUEST',
+            player: selfPlayerRef.current,
+          });
+        } else {
+          connectToHost();
+        }
+      }, 1500);
+    };
+
+    const onGuestError = (err: { type?: string }) => {
+      if (unmounted) return;
+      if (err.type === 'peer-unavailable' && attempts >= MAX_ATTEMPTS && !syncedFromHost) {
+        setConnectionStatus('offline');
+      }
+    };
+
+    if (bc) {
+      bc.onmessage = (ev: MessageEvent<P2PPacket>) => {
+        if (!unmounted) handleGuestPacket(ev.data);
+      };
+    }
+
+    peer.on('open', onGuestOpen);
+    peer.on('error', onGuestError);
+
+    if (peer.open && peer.id) {
+      onGuestOpen(peer.id);
     }
 
     return () => {
       unmounted = true;
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       if (retryTimer) clearInterval(retryTimer);
-      guestConns.forEach((c) => {
-        try {
-          c.close();
-        } catch {
-          // Ignore
-        }
-      });
-      guestConns.clear();
+      peer.off('open', onGuestOpen);
+      peer.off('error', onGuestError);
+      if (bc) {
+        bc.onmessage = null;
+        bc.close();
+      }
+      bcRef.current = null;
       try {
         hostConnRef.current?.close();
       } catch {
         // Ignore
       }
       hostConnRef.current = null;
-      try {
-        peer.destroy();
-      } catch {
-        // Ignore
-      }
       peerRef.current = null;
     };
   }, [
     normalizedCode,
     hostPeerId,
-    isCreator,
+    isHostMode,
     initialName,
     initialAvatar,
     retryNonce,
@@ -881,7 +985,7 @@ export function useRoomSync(
     return () => clearInterval(timer);
   }, []);
 
-  const isHost = isCreator || roomState.hostId === selfId;
+  const isHost = isHostMode || roomState.hostId === selfId;
   const isConnected = connectionStatus === 'connected';
 
   const playerList = useMemo(() => {
@@ -926,11 +1030,11 @@ export function useRoomSync(
 
   const dispatchGameAction = useCallback(
     (action: GameActionPayload) => {
-      const amHost = isCreator || stateRef.current.hostId === selfIdRef.current;
+      const amHost = isHostMode || stateRef.current.hostId === selfIdRef.current;
       applyActionLocally(action, selfIdRef.current, amHost);
       broadcastPacket({ type: 'GAME_ACTION', action, senderId: selfIdRef.current });
     },
-    [isCreator, applyActionLocally, broadcastPacket]
+    [isHostMode, applyActionLocally, broadcastPacket]
   );
 
   const subscribeGameAction = useCallback(
@@ -956,21 +1060,21 @@ export function useRoomSync(
           ...prev,
           players: { ...prev.players, [updated.id]: updated },
         };
-        if (isCreator) {
+        if (isHostMode) {
           queueMicrotask(() => broadcastState(next));
         }
         return next;
       });
-      if (!isCreator) {
+      if (!isHostMode) {
         broadcastPacket({ type: 'PROFILE_UPDATE', player: updated });
       }
     },
-    [isCreator, broadcastPacket, broadcastState]
+    [isHostMode, broadcastPacket, broadcastState]
   );
 
   const addBot = useCallback(() => {
     setRoomState((prev) => {
-      if (!isCreator && prev.hostId !== selfIdRef.current) return prev;
+      if (!isHostMode && prev.hostId !== selfIdRef.current) return prev;
       const count = Object.keys(prev.players).length;
       if (count >= 5) return prev;
 
@@ -996,12 +1100,12 @@ export function useRoomSync(
       queueMicrotask(() => broadcastState(next));
       return next;
     });
-  }, [isCreator, broadcastState]);
+  }, [isHostMode, broadcastState]);
 
   const removeBot = useCallback(
     (botId: string) => {
       setRoomState((prev) => {
-        if (!isCreator && prev.hostId !== selfIdRef.current) return prev;
+        if (!isHostMode && prev.hostId !== selfIdRef.current) return prev;
         if (!prev.players[botId]?.isBot) return prev;
         const nextPlayers = { ...prev.players };
         delete nextPlayers[botId];
@@ -1010,7 +1114,7 @@ export function useRoomSync(
         return next;
       });
     },
-    [isCreator, broadcastState]
+    [isHostMode, broadcastState]
   );
 
   return {
@@ -1019,6 +1123,7 @@ export function useRoomSync(
     isConnected,
     connectionStatus,
     retryConnection,
+    claimHost,
     isHost,
     roomState,
     playerList,
