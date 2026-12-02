@@ -28,7 +28,7 @@ function RoomMount({
 
 export default function RoomPage() {
   const params = useParams<{ code: string }>();
-  const code = (params?.code ?? 'CHILL').toUpperCase();
+  const code = decodeURIComponent(params?.code ?? 'CHILL').trim().toUpperCase();
 
   const [ready, setReady] = useState(false);
   const [confirmedProfile, setConfirmedProfile] = useState<{

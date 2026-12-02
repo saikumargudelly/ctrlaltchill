@@ -374,6 +374,7 @@ export interface RoomSyncContext {
   selfId: string;
   isConnected: boolean;
   connectionStatus: ConnectionStatus;
+  signalingStatus: 'retrying' | 'ready' | 'offline';
   retryConnection: () => void;
   claimHost: () => void;
   isHost: boolean;
@@ -396,7 +397,7 @@ export function useRoomSync(
   initialAvatar: AvatarId,
   isCreator = false
 ): RoomSyncContext {
-  const normalizedCode = roomCode.toUpperCase();
+  const normalizedCode = roomCode.trim().toUpperCase();
   const hostPeerId = useMemo(() => getHostPeerId(normalizedCode), [normalizedCode]);
 
   const [isHostMode, setIsHostMode] = useState(isCreator);
@@ -404,7 +405,9 @@ export function useRoomSync(
     isCreator ? hostPeerId : 'local-pending'
   );
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
+  const [signalingStatus, setSignalingStatus] = useState<'retrying' | 'ready' | 'offline'>('retrying');
   const [retryNonce, setRetryNonce] = useState(0);
+  const hostUnavailableRetriesRef = useRef(0);
   const [roomState, setRoomState] = useState<RoomState>(() => createInitialRoomState(hostPeerId));
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -689,9 +692,11 @@ export function useRoomSync(
 
       const onHostOpen = (id: string) => {
         if (unmounted) return;
+        hostUnavailableRetriesRef.current = 0;
         selfIdRef.current = id;
         setSelfId(id);
         setConnectionStatus('connected');
+        setSignalingStatus('ready');
 
         const me: Player = {
           id,
@@ -744,10 +749,33 @@ export function useRoomSync(
         });
       };
 
-      const onHostError = (err: { type?: string }) => {
+      let unavailableRetryTimeout: ReturnType<typeof setTimeout> | null = null;
+
+      const onHostDisconnected = () => {
         if (unmounted) return;
+        setSignalingStatus('retrying');
+      };
+
+      const onHostError = (err: { type?: string; message?: string }) => {
+        if (unmounted) return;
+        console.warn('[PeerJS Host Error]', err.type, err.message);
         if (err.type === 'unavailable-id') {
-          addLocalSystemMsg('Host slot busy — retrying room registration...');
+          setSignalingStatus('retrying');
+          if (hostUnavailableRetriesRef.current < 4) {
+            hostUnavailableRetriesRef.current += 1;
+            addLocalSystemMsg(
+              `Host ID busy — retrying registration (${hostUnavailableRetriesRef.current}/4)...`
+            );
+            destroyCachedPeer(normalizedCode);
+            unavailableRetryTimeout = setTimeout(() => {
+              if (!unmounted) {
+                setRetryNonce((n) => n + 1);
+              }
+            }, 1500);
+          } else {
+            setSignalingStatus('offline');
+            addLocalSystemMsg('Host signaling ID unavailable after 4 retries.');
+          }
         }
       };
 
@@ -759,17 +787,22 @@ export function useRoomSync(
 
       peer.on('open', onHostOpen);
       peer.on('connection', onHostConnection);
+      peer.on('disconnected', onHostDisconnected);
       peer.on('error', onHostError);
 
       if (peer.open && peer.id) {
         onHostOpen(peer.id);
+      } else {
+        setSignalingStatus('retrying');
       }
 
       return () => {
         unmounted = true;
+        if (unavailableRetryTimeout) clearTimeout(unavailableRetryTimeout);
         window.removeEventListener('beforeunload', handleBeforeUnload);
         peer.off('open', onHostOpen);
         peer.off('connection', onHostConnection);
+        peer.off('disconnected', onHostDisconnected);
         peer.off('error', onHostError);
         if (bc) {
           bc.onmessage = null;
@@ -849,6 +882,20 @@ export function useRoomSync(
         sendPacket(conn, { type: 'JOIN_REQUEST', player: selfPlayerRef.current });
       });
 
+      conn.on('iceStateChanged', (iceState) => {
+        if (unmounted) return;
+        if (iceState === 'failed' || iceState === 'disconnected') {
+          console.warn('[WebRTC Guest ICE]', iceState);
+          if (!syncedFromHost && iceState === 'failed') {
+            try {
+              conn.close();
+            } catch {
+              // Ignore
+            }
+          }
+        }
+      });
+
       conn.on('data', (raw) => {
         if (unmounted) return;
         handleGuestPacket(raw as P2PPacket);
@@ -858,6 +905,7 @@ export function useRoomSync(
         if (unmounted) return;
         if (syncedFromHost) {
           setConnectionStatus('offline');
+          setSignalingStatus('offline');
           addLocalSystemMsg('Disconnected from Host.');
         }
       });
@@ -868,6 +916,7 @@ export function useRoomSync(
       selfIdRef.current = id;
       setSelfId(id);
       setConnectionStatus('connecting');
+      setSignalingStatus('ready');
 
       const me: Player = {
         id,
@@ -926,10 +975,12 @@ export function useRoomSync(
       }, 1500);
     };
 
-    const onGuestError = (err: { type?: string }) => {
+    const onGuestError = (err: { type?: string; message?: string }) => {
       if (unmounted) return;
+      console.warn('[PeerJS Guest Error]', err.type, err.message);
       if (err.type === 'peer-unavailable' && attempts >= MAX_ATTEMPTS && !syncedFromHost) {
         setConnectionStatus('offline');
+        setSignalingStatus('offline');
       }
     };
 
@@ -1122,6 +1173,7 @@ export function useRoomSync(
     selfId,
     isConnected,
     connectionStatus,
+    signalingStatus,
     retryConnection,
     claimHost,
     isHost,

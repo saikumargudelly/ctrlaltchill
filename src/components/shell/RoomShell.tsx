@@ -176,20 +176,49 @@ export function RoomShell({ sync }: RoomShellProps) {
           </span>
           <span
             className={`h-2 w-2 shrink-0 border border-[#0A0C0B] sm:h-2.5 sm:w-2.5 ${
-              sync.connectionStatus === 'connected'
+              sync.isHost
+                ? sync.signalingStatus === 'ready'
+                  ? 'bg-[#8CE070]'
+                  : sync.signalingStatus === 'offline'
+                  ? 'bg-[#E85656]'
+                  : 'bg-[#E5A93B]'
+                : sync.connectionStatus === 'connected'
                 ? 'bg-[#8CE070]'
                 : sync.connectionStatus === 'offline'
                 ? 'bg-[#E85656]'
                 : 'bg-[#E5A93B]'
             }`}
             title={
-              sync.connectionStatus === 'connected'
+              sync.isHost
+                ? sync.signalingStatus === 'ready'
+                  ? 'NET: P2P READY'
+                  : sync.signalingStatus === 'offline'
+                  ? 'NET: SIGNALING OFFLINE'
+                  : 'NET: SIGNALING RETRY...'
+                : sync.connectionStatus === 'connected'
                 ? `Connected (${sync.playerList.length}/5 players)`
                 : sync.connectionStatus === 'offline'
                 ? 'Host offline or invalid code'
                 : `Connecting to Host [${sync.roomCode}]...`
             }
           />
+          {sync.isHost && (
+            <span
+              className={`hidden font-mono text-[10px] font-semibold md:inline ${
+                sync.signalingStatus === 'ready'
+                  ? 'text-[#8CE070]'
+                  : sync.signalingStatus === 'offline'
+                  ? 'text-[#E85656]'
+                  : 'text-[#E5A93B]'
+              }`}
+            >
+              {sync.signalingStatus === 'ready'
+                ? 'NET: P2P READY'
+                : sync.signalingStatus === 'offline'
+                ? 'NET: OFFLINE'
+                : 'NET: SIGNALING RETRY...'}
+            </span>
+          )}
         </div>
 
         {/* Center: Compact Hardware Cartridge Slot */}
@@ -329,7 +358,17 @@ export function RoomShell({ sync }: RoomShellProps) {
 
           {/* Recessed LCD Connection Telemetry Strip (Desktop) */}
           <div className="retro-lcd mx-2.5 mt-2 hidden px-2 py-1 font-mono text-[10px] lg:block">
-            {sync.connectionStatus === 'connected' ? (
+            {sync.isHost ? (
+              sync.signalingStatus === 'ready' ? (
+                <span className="text-[#8CE070]">
+                  ● NET: P2P READY ({sync.playerList.length}/5)
+                </span>
+              ) : sync.signalingStatus === 'offline' ? (
+                <span className="text-[#E85656]">NET: SIGNALING OFFLINE</span>
+              ) : (
+                <span className="text-[#E5A93B]">NET: SIGNALING RETRY...</span>
+              )
+            ) : sync.connectionStatus === 'connected' ? (
               <span className="text-[#8CE070]">
                 ● CONNECTED ({sync.playerList.length}/5 PLAYERS)
               </span>
