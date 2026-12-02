@@ -16,14 +16,14 @@ interface SnakesLaddersProps {
 const CANVAS_SIZE = 700;
 
 const PAWN_COLORS: Record<AvatarId, [string, string]> = {
-  0: ['#D49A3A', '#7A5418'],
-  1: ['#D9534F', '#802B28'],
-  2: ['#3D9970', '#1E523A'],
-  3: ['#8C7AE6', '#4A3D8A'],
-  4: ['#4A77B5', '#27436B'],
-  5: ['#D49A3A', '#7A5418'],
-  6: ['#D9534F', '#802B28'],
-  7: ['#3D9970', '#1E523A'],
+  0: ['#E5A93B', '#8A6118'],
+  1: ['#C93B3B', '#7A1F1F'],
+  2: ['#2E8B57', '#174D30'],
+  3: ['#805AD5', '#4B3185'],
+  4: ['#2B6CB0', '#173C63'],
+  5: ['#E5A93B', '#8A6118'],
+  6: ['#C93B3B', '#7A1F1F'],
+  7: ['#2E8B57', '#174D30'],
 };
 
 const CARD_LABELS: Record<SabotageCard, { title: string; desc: string }> = {
@@ -460,7 +460,7 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
           ctx.shadowBlur = 8;
           ctx.shadowOffsetY = 2;
 
-          ctx.strokeStyle = isHov ? '#DFC18A' : '#C8A265';
+          ctx.strokeStyle = isHov ? '#F5CB73' : '#E5A93B';
           ctx.lineWidth = isHov ? 4.5 : 3.5;
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -476,7 +476,7 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
             const ry = a.y + dy * rt;
             const isLit = climbT >= 0 && Math.abs(rt - climbT) < 0.18;
 
-            ctx.strokeStyle = isLit ? '#F4F4F5' : '#C8A265';
+            ctx.strokeStyle = isLit ? '#ECE8DD' : '#E5A93B';
             ctx.lineWidth = isLit ? 3.8 : 2.6;
             ctx.beginPath();
             ctx.moveTo(rx - nx, ry - ny);
@@ -544,12 +544,12 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
             const width = (1 - t * 0.78) * (isHov ? 11 : 9) + bulgeBoost;
 
             ctx.strokeStyle = isLunge
-              ? '#D9534F'
+              ? '#E85656'
               : bulgeBoost > 3
               ? bulgeColor
               : sn.temp
-              ? '#D49A3A'
-              : '#B84A46';
+              ? '#E5A93B'
+              : '#C93B3B';
             ctx.lineWidth = width;
             ctx.lineCap = 'round';
             ctx.beginPath();
@@ -840,113 +840,117 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-center gap-4 lg:flex-row lg:items-start lg:gap-6">
-      {/* Left: Editorial Architectural 10x10 Board */}
-      <div className="relative w-full min-w-0 max-w-[min(92vw,calc(100dvh-315px),520px)] sm:max-w-[min(68vw,calc(100dvh-280px),560px)] lg:max-w-[min(46vw,calc(100dvh-150px),620px)]">
-        {/* Clean Single-Line Turn Status */}
-        {!snakesState.winnerId && (
-          <div className="mb-3 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isMyTurn ? 'bg-[#3D9970]' : 'bg-zinc-500'
-                }`}
-              />
-              <span className="font-medium text-zinc-200">
-                {isMyTurn
-                  ? 'Your turn — roll dice'
-                  : activePlayer?.isBot
-                  ? `${activePlayer.name} is rolling...`
-                  : `Waiting for ${activePlayer?.name ?? '...'}`}
+      {/* Left: 1998 PC Tabletop 10x10 Board */}
+      <div className="retro-panel relative w-full min-w-0 max-w-[min(92vw,calc(100dvh-315px),520px)] overflow-hidden sm:max-w-[min(68vw,calc(100dvh-280px),560px)] lg:max-w-[min(46vw,calc(100dvh-165px),600px)]">
+        <div className="retro-titlebar flex h-6 items-center justify-between px-2.5">
+          <span className="font-pixel text-[10px] uppercase text-[#E6E8EC]">
+            SNAKES_LADDERS_100
+          </span>
+          {hoveredJump ? (
+            <span className="font-pixel text-[9px] text-[#E5A93B]">
+              {hoveredJump.kind === 'ladder' ? 'LADDER ' : 'VIPER '}
+              {hoveredJump.from}→{hoveredJump.to}
+            </span>
+          ) : (
+            <span className="font-mono text-[10px] text-[#9BB7D4]">10×10 GRID</span>
+          )}
+        </div>
+
+        <div className="p-2 sm:p-2.5">
+          {/* Backlit Dot-Matrix LCD Status Strip */}
+          {!snakesState.winnerId && (
+            <div className="retro-lcd mb-2 flex items-center justify-between px-2.5 py-1 text-[11px]">
+              <span className="truncate font-pixel text-[10px] uppercase">
+                ► {activePlayer?.isBot ? 'CPU: ' : ''}
+                {(activePlayer?.name ?? '...').toUpperCase()} —{' '}
+                {isMyTurn ? 'YOUR TURN' : activePlayer?.isBot ? 'ROLLING...' : 'WAIT'}
               </span>
-            </div>
-            {hoveredJump && (
-              <span className="font-mono text-xs text-zinc-300">
-                {hoveredJump.kind === 'ladder' ? 'Ladder ' : 'Snake '}
-                {hoveredJump.from} → {hoveredJump.to}
-              </span>
-            )}
-          </div>
-        )}
-
-        <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#1B1C20] shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
-          {/* Editorial 10x10 Matte Slate Tile Grid */}
-          <div className="grid h-full w-full grid-cols-10 grid-rows-10">
-            {boardTiles.map(({ num, isSabotage }) => {
-              const isLadderStart = snakesState.ladders.some((l) => l.from === num);
-              const isSnakeHead = snakesState.snakes.some((s) => s.from === num);
-              const coords = tileToCoords(num);
-              const inHoveredCrosshair =
-                hoveredCoords !== null &&
-                (coords.row === hoveredCoords.row || coords.col === hoveredCoords.col);
-
-              return (
-                <div
-                  key={num}
-                  onMouseEnter={() => setHoveredTile(num)}
-                  onMouseLeave={() => setHoveredTile(null)}
-                  onClick={() => setHoveredTile((prev) => (prev === num ? null : num))}
-                  style={{
-                    backgroundColor:
-                      num === 100
-                        ? '#2A261D'
-                        : num % 2 === 0
-                        ? '#1E2025'
-                        : '#25272D',
-                  }}
-                  className={`relative flex flex-col justify-between border border-white/[0.04] p-1 transition-colors ${
-                    inHoveredCrosshair ? 'brightness-110' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`font-mono text-[8px] leading-none sm:text-[10px] ${
-                        num === 100
-                          ? 'font-semibold text-[#D49A3A]'
-                          : isLadderStart
-                          ? 'text-[#C8A265]'
-                          : isSnakeHead
-                          ? 'text-[#B84A46]'
-                          : 'text-zinc-500'
-                      }`}
-                    >
-                      {num}
-                    </span>
-                    {num === 100 && <Crown className="h-2.5 w-2.5 stroke-[1.5] text-[#D49A3A] sm:h-3 sm:w-3" />}
-                  </div>
-                  {isSabotage && (
-                    <span className="self-end font-mono text-[8px] leading-none text-[#D49A3A]/75 sm:text-[9px]">
-                      ?
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* 60fps Kinetic Canvas Overlay */}
-          <canvas
-            ref={canvasRef}
-            width={CANVAS_SIZE}
-            height={CANVAS_SIZE}
-            className="pointer-events-none absolute inset-0 h-full w-full"
-          />
-
-          {/* Winner Overlay */}
-          {snakesState.winnerId && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#131416]/85 backdrop-blur-sm">
-              <Trophy className="h-9 w-9 stroke-[1.5] text-[#D49A3A]" />
-              <h3 className="mt-2 text-xl font-semibold text-[#F4F4F5]">
-                {sync.roomState.players[snakesState.winnerId]?.name ?? 'Winner'} reached 100
-              </h3>
-              <button
-                onClick={() => sync.dispatchGameAction({ type: 'SNAKES_RESET' })}
-                className="mt-4 flex items-center gap-2 rounded-lg bg-[#F4F4F5] px-4 py-2 text-xs font-semibold text-[#131416] transition hover:bg-white"
-              >
-                <RotateCcw className="h-3.5 w-3.5 stroke-[1.5]" />
-                <span>New board</span>
-              </button>
+              {snakesState.consecutiveSixes > 0 && (
+                <span className="font-pixel text-[9px] text-[#E5A93B]">BONUS x6</span>
+              )}
             </div>
           )}
+
+          <div className="retro-well relative aspect-square w-full overflow-hidden">
+            {/* 1998 PC 10x10 Beveled Tile Grid */}
+            <div className="grid h-full w-full grid-cols-10 grid-rows-10">
+              {boardTiles.map(({ num, isSabotage }) => {
+                const isLadderStart = snakesState.ladders.some((l) => l.from === num);
+                const isSnakeHead = snakesState.snakes.some((s) => s.from === num);
+                const coords = tileToCoords(num);
+                const inHoveredCrosshair =
+                  hoveredCoords !== null &&
+                  (coords.row === hoveredCoords.row || coords.col === hoveredCoords.col);
+
+                return (
+                  <div
+                    key={num}
+                    onMouseEnter={() => setHoveredTile(num)}
+                    onMouseLeave={() => setHoveredTile(null)}
+                    onClick={() => setHoveredTile((prev) => (prev === num ? null : num))}
+                    style={{
+                      backgroundColor:
+                        num === 100
+                          ? '#2F2817'
+                          : num % 2 === 0
+                          ? '#22252C'
+                          : '#2B2F38',
+                    }}
+                    className={`relative flex flex-col justify-between border border-[#14161A] p-0.5 sm:p-1 ${
+                      inHoveredCrosshair ? 'brightness-115' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`font-pixel text-[7px] leading-none sm:text-[9px] ${
+                          num === 100
+                            ? 'font-bold text-[#E5A93B]'
+                            : isLadderStart
+                            ? 'text-[#E5A93B]'
+                            : isSnakeHead
+                            ? 'text-[#E85656]'
+                            : 'text-[#8C93A0]'
+                        }`}
+                      >
+                        {num}
+                      </span>
+                      {num === 100 && <Crown className="h-2.5 w-2.5 text-[#E5A93B] sm:h-3 sm:w-3" />}
+                    </div>
+                    {isSabotage && (
+                      <span className="self-end font-pixel text-[8px] leading-none text-[#E5A93B]">
+                        ?
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 60fps Kinetic Canvas Overlay */}
+            <canvas
+              ref={canvasRef}
+              width={CANVAS_SIZE}
+              height={CANVAS_SIZE}
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            />
+
+            {/* Winner Overlay */}
+            {snakesState.winnerId && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#121513]/95">
+                <Trophy className="h-9 w-9 text-[#E5A93B]" />
+                <h3 className="mt-2 font-pixel text-sm uppercase text-[#8CE070]">
+                  {sync.roomState.players[snakesState.winnerId]?.name ?? 'Winner'} REACHED 100
+                </h3>
+                <button
+                  onClick={() => sync.dispatchGameAction({ type: 'SNAKES_RESET' })}
+                  className="retro-btn-amber mt-4 flex items-center gap-2 px-4 py-2 font-pixel text-[11px] uppercase"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>NEW BOARD</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -962,74 +966,76 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
           actionLog={snakesState.log}
         />
 
-        <div className="rounded-xl border border-white/[0.06] bg-[#1B1C20] px-3 py-2.5 sm:p-4">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-              <Zap className="h-3.5 w-3.5 stroke-[1.5] text-[#D49A3A]" />
-              {myCard ? 'Tactical card' : 'Tactical card: land on ?'}
+        <div className="retro-panel overflow-hidden">
+          <div className="retro-titlebar flex h-6 items-center justify-between px-2.5">
+            <span className="flex items-center gap-1.5 font-pixel text-[10px] uppercase text-[#E6E8EC]">
+              <Zap className="h-3 w-3 text-[#E5A93B]" />
+              TACTICAL_CARD
             </span>
             <button
               onClick={() => sync.dispatchGameAction({ type: 'SNAKES_RESET' })}
-              className="flex items-center gap-1 text-xs text-zinc-400 transition hover:text-zinc-200"
+              className="flex items-center gap-1 font-pixel text-[9px] uppercase text-[#C2C7D0] hover:text-[#E5A93B]"
             >
-              <RotateCcw className="h-3 w-3 stroke-[1.5]" />
-              <span>Reset</span>
+              <RotateCcw className="h-2.5 w-2.5" />
+              <span>RESET</span>
             </button>
           </div>
 
-          {myCard ? (
-            <div className="mt-2.5 space-y-2 rounded-lg bg-[#24262B] p-2.5 sm:mt-3 sm:p-3">
-              <p className="text-xs font-semibold text-[#F4F4F5]">
-                {CARD_LABELS[myCard].title}
+          <div className="p-2.5 sm:p-3">
+            {myCard ? (
+              <div className="retro-well space-y-2 p-2.5">
+                <p className="font-pixel text-[10px] uppercase text-[#E5A93B]">
+                  {CARD_LABELS[myCard].title}
+                </p>
+                <p className="text-xs text-[#C2C7D0]">{CARD_LABELS[myCard].desc}</p>
+                {myCard === 'swap_seats' && swapPickerOpen ? (
+                  <div className="space-y-1">
+                    {sync.playerList
+                      .filter((p) => p.id !== sync.selfId)
+                      .map((opp) => (
+                        <button
+                          key={opp.id}
+                          onClick={() => {
+                            setSwapPickerOpen(false);
+                            sync.dispatchGameAction({
+                              type: 'SNAKES_PLAY_CARD',
+                              playerId: sync.selfId,
+                              card: myCard,
+                              targetId: opp.id,
+                            });
+                          }}
+                          className="retro-btn block w-full px-2.5 py-1.5 text-left text-xs text-[#E6E8EC]"
+                        >
+                          Swap with {opp.name} ({snakesState.positions[opp.id] ?? 1})
+                        </button>
+                      ))}
+                  </div>
+                ) : (
+                  <button
+                    disabled={!isMyTurn}
+                    onClick={() => {
+                      if (myCard === 'swap_seats') {
+                        setSwapPickerOpen(true);
+                      } else {
+                        sync.dispatchGameAction({
+                          type: 'SNAKES_PLAY_CARD',
+                          playerId: sync.selfId,
+                          card: myCard,
+                        });
+                      }
+                    }}
+                    className="retro-btn-amber w-full py-1.5 font-pixel text-[10px] uppercase disabled:opacity-40"
+                  >
+                    PLAY CARD
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-[#8C93A0]">
+                Land on a ? tile to draw a card.
               </p>
-              <p className="text-xs text-zinc-400">{CARD_LABELS[myCard].desc}</p>
-              {myCard === 'swap_seats' && swapPickerOpen ? (
-                <div className="space-y-1">
-                  {sync.playerList
-                    .filter((p) => p.id !== sync.selfId)
-                    .map((opp) => (
-                      <button
-                        key={opp.id}
-                        onClick={() => {
-                          setSwapPickerOpen(false);
-                          sync.dispatchGameAction({
-                            type: 'SNAKES_PLAY_CARD',
-                            playerId: sync.selfId,
-                            card: myCard,
-                            targetId: opp.id,
-                          });
-                        }}
-                        className="block w-full rounded-md bg-[#1B1C20] px-2.5 py-1.5 text-left text-xs text-zinc-200 hover:bg-[#2C2E35]"
-                      >
-                        Swap with {opp.name} (<span className="font-mono">{snakesState.positions[opp.id] ?? 1}</span>)
-                      </button>
-                    ))}
-                </div>
-              ) : (
-                <button
-                  disabled={!isMyTurn}
-                  onClick={() => {
-                    if (myCard === 'swap_seats') {
-                      setSwapPickerOpen(true);
-                    } else {
-                      sync.dispatchGameAction({
-                        type: 'SNAKES_PLAY_CARD',
-                        playerId: sync.selfId,
-                        card: myCard,
-                      });
-                    }
-                  }}
-                  className="w-full rounded-md bg-[#F4F4F5] py-1.5 text-xs font-semibold text-[#131416] transition hover:bg-white disabled:opacity-40"
-                >
-                  Play card
-                </button>
-              )}
-            </div>
-          ) : (
-            <p className="mt-2 hidden text-xs text-zinc-500 sm:block">
-              Land on a ? tile to draw a card.
-            </p>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>

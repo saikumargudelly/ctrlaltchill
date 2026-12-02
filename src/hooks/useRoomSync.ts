@@ -6,6 +6,9 @@ import { audioEngine } from '@/lib/audio';
 import type {
   AvatarId,
   ChatMessage,
+  ConnectFourComplexity,
+  ConnectFourState,
+  DotsBoxesState,
   EmojiReaction,
   GameActionPayload,
   LudoState,
@@ -256,6 +259,35 @@ export function createInitialUnoState(): UnoState {
   };
 }
 
+export function createInitialDotsState(gridSize: 6 | 8 | 10 = 6): DotsBoxesState {
+  return {
+    gridSize,
+    hEdges: {},
+    vEdges: {},
+    boxes: {},
+    turnIndex: 0,
+    log: ['Dots & Boxes ready. Claim edges to complete boxes.'],
+  };
+}
+
+export function createInitialConnectFourState(
+  round = 1,
+  complexity: ConnectFourComplexity = 'tactical',
+  rows: 6 | 7 = 6,
+  cols: 7 | 8 | 9 = 7
+): ConnectFourState {
+  return {
+    phase: 'playing',
+    seed: Math.floor(100000 + Math.random() * 899999),
+    round,
+    complexity,
+    rows,
+    cols,
+    progress: {},
+    log: [`Round ${round} started. First to connect 4 wins.`],
+  };
+}
+
 function createInitialRoomState(selfId: string): RoomState {
   return {
     activeGame: 'snakes',
@@ -264,6 +296,8 @@ function createInitialRoomState(selfId: string): RoomState {
     snakes: createInitialSnakesState(),
     ludo: createInitialLudoState(),
     uno: createInitialUnoState(),
+    dots: createInitialDotsState(),
+    connect4: createInitialConnectFourState(),
   };
 }
 
@@ -360,6 +394,22 @@ export function useRoomSync(
             next = {
               ...prev,
               uno: action.uno,
+              players: action.players ?? prev.players,
+            };
+            return next;
+          }
+          case 'DOTS_SYNC': {
+            next = {
+              ...prev,
+              dots: action.dots,
+              players: action.players ?? prev.players,
+            };
+            return next;
+          }
+          case 'C4_SYNC': {
+            next = {
+              ...prev,
+              connect4: action.connect4,
               players: action.players ?? prev.players,
             };
             return next;

@@ -7,6 +7,8 @@ import {
   Crown,
   Dices,
   GitFork,
+  Grid2x2,
+  LayoutGrid,
   Layers,
   MessageSquare,
   Plus,
@@ -22,19 +24,23 @@ import { EmojiBurst } from './EmojiBurst';
 import { SnakesLadders } from '@/components/games/SnakesLadders';
 import { LudoBlitz } from '@/components/games/LudoBlitz';
 import { UnoBlitz } from '@/components/games/UnoBlitz';
+import { DotsBoxes } from '@/components/games/DotsBoxes';
+import { ConnectFourSprint } from '@/components/games/ConnectFourSprint';
 
 interface RoomShellProps {
   sync: RoomSyncContext;
 }
 
-const GAME_TABS: { id: ActiveGame; label: string; icon: typeof Dices }[] = [
-  { id: 'snakes', label: 'Snakes & Ladders', icon: GitFork },
+const GAME_TABS: { id: ActiveGame; label: string; shortLabel?: string; icon: typeof Dices }[] = [
+  { id: 'snakes', label: 'Snakes & Ladders', shortLabel: 'Snakes', icon: GitFork },
   { id: 'ludo', label: 'Ludo', icon: Dices },
   { id: 'uno', label: 'UNO', icon: Layers },
+  { id: 'dots', label: 'Dots & Boxes', shortLabel: 'Dots', icon: Grid2x2 },
+  { id: 'connect4', label: 'Connect 4', icon: LayoutGrid },
 ];
 
-const PLAYER_PIGMENTS = ['#D9534F', '#3D9970', '#D49A3A', '#4A77B5', '#8C7AE6'];
-const QUICK_REACTIONS = ['Nice', 'Unlucky', 'Wait', 'GG'];
+const PLAYER_PIGMENTS = ['#C93B3B', '#2E8B57', '#D99B26', '#2B6CB0', '#805AD5'];
+const QUICK_REACTIONS = ['NICE', 'UNLUCKY', 'WAIT', 'GG'];
 
 export function RoomShell({ sync }: RoomShellProps) {
   const [chatInput, setChatInput] = useState('');
@@ -104,30 +110,36 @@ export function RoomShell({ sync }: RoomShellProps) {
       ? sync.roomState.snakes.turnIndex
       : sync.roomState.activeGame === 'ludo'
       ? sync.roomState.ludo.turnIndex
-      : sync.roomState.uno.turnIndex;
+      : sync.roomState.activeGame === 'uno'
+      ? sync.roomState.uno.turnIndex
+      : sync.roomState.activeGame === 'dots'
+      ? sync.roomState.dots.turnIndex
+      : -1;
   const activeTurnId =
-    sync.playerList[activeTurnIdx % Math.max(1, sync.playerList.length)]?.id;
+    activeTurnIdx >= 0
+      ? sync.playerList[activeTurnIdx % Math.max(1, sync.playerList.length)]?.id
+      : undefined;
 
   return (
-    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden bg-[#131416] text-[#F4F4F5] lg:h-dvh lg:overflow-hidden">
+    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden text-[#E6E8EC] lg:h-dvh lg:overflow-hidden">
       <EmojiBurst reactions={sync.reactions} />
 
-      {/* Slim Architectural Header */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#131416]/95 px-3 py-2 backdrop-blur-md sm:h-[52px] sm:flex-nowrap sm:px-4 sm:py-0">
+      {/* Y2K Hardware Top Console Bar */}
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#101216] bg-[#262930] px-3 py-2 md:h-[52px] md:flex-nowrap md:px-4 md:py-0">
         <div className="flex items-center gap-2.5">
-          <span className="text-sm font-semibold tracking-tight text-[#F4F4F5]">
-            Unwind
+          <span className="font-pixel text-[12px] font-bold tracking-wider text-[#E6E8EC]">
+            UNWIND // 98
           </span>
           <span
-            className={`h-2 w-2 rounded-full ${
-              sync.isConnected ? 'bg-[#3D9970]' : 'bg-[#D49A3A]'
+            className={`h-2.5 w-2.5 border border-[#0A0C0B] ${
+              sync.isConnected ? 'bg-[#8CE070]' : 'bg-[#E5A93B]'
             }`}
             title={sync.isConnected ? 'Connected' : 'Connecting'}
           />
         </div>
 
-        {/* Clean Segmented Pill Switcher */}
-        <nav className="order-3 grid w-full grid-cols-3 gap-1 rounded-lg border border-white/[0.06] bg-[#1B1C20] p-1 sm:order-none sm:flex sm:w-auto sm:items-center">
+        {/* Mechanical Game Cartridge Switcher */}
+        <nav className="retro-well order-3 flex w-full items-center gap-1 overflow-x-auto p-1 md:order-none md:w-auto">
           {GAME_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = sync.roomState.activeGame === tab.id;
@@ -138,16 +150,16 @@ export function RoomShell({ sync }: RoomShellProps) {
                   audioEngine.playUiPop(540);
                   sync.dispatchGameAction({ type: 'SWITCH_GAME', game: tab.id });
                 }}
-                className={`flex shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition sm:px-3 sm:py-1 ${
+                className={`flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-[11px] font-semibold transition md:flex-initial md:py-1 ${
                   active
-                    ? 'bg-[#2C2E35] text-[#F4F4F5] shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'retro-btn-amber font-bold'
+                    : 'retro-btn text-[#C2C7D0]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
-                {tab.id === 'snakes' ? (
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                {tab.shortLabel ? (
                   <>
-                    <span className="sm:hidden">Snakes</span>
+                    <span className="sm:hidden">{tab.shortLabel}</span>
                     <span className="hidden sm:inline">{tab.label}</span>
                   </>
                 ) : (
@@ -158,30 +170,30 @@ export function RoomShell({ sync }: RoomShellProps) {
           })}
         </nav>
 
-        {/* Compact Room Code & Audio Toggle */}
+        {/* Room Code & Hardware Toggles */}
         <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             onClick={copyCode}
-            className="flex min-h-[36px] items-center gap-1.5 rounded-md border border-white/[0.06] bg-[#1B1C20] px-2.5 py-1 font-mono text-xs font-medium text-zinc-300 transition hover:bg-[#24262B] sm:min-h-0"
+            className="retro-btn flex min-h-[34px] items-center gap-1.5 px-2.5 py-1 font-mono text-xs font-semibold text-[#E6E8EC] sm:min-h-0"
             title="Copy room invite link"
           >
             <span>{sync.roomCode}</span>
             {copied ? (
-              <Check className="h-3.5 w-3.5 stroke-[1.5] text-[#3D9970]" />
+              <Check className="h-3.5 w-3.5 text-[#8CE070]" />
             ) : (
-              <Copy className="h-3.5 w-3.5 stroke-[1.5] text-zinc-400" />
+              <Copy className="h-3.5 w-3.5 text-[#9DA5B4]" />
             )}
           </button>
 
           <button
             onClick={toggleMute}
-            className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-white/[0.06] bg-[#1B1C20] p-1.5 text-zinc-400 transition hover:bg-[#24262B] hover:text-zinc-200 sm:min-h-0 sm:min-w-0"
+            className="retro-btn flex min-h-[34px] min-w-[34px] items-center justify-center p-1.5 text-[#C2C7D0] sm:min-h-0 sm:min-w-0"
             title={muted ? 'Unmute audio' : 'Mute audio'}
           >
             {muted ? (
-              <VolumeX className="h-4 w-4 stroke-[1.5]" />
+              <VolumeX className="h-4 w-4" />
             ) : (
-              <Volume2 className="h-4 w-4 stroke-[1.5]" />
+              <Volume2 className="h-4 w-4" />
             )}
           </button>
 
@@ -193,28 +205,30 @@ export function RoomShell({ sync }: RoomShellProps) {
                 return next;
               });
             }}
-            className="relative flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-white/[0.06] bg-[#1B1C20] p-1.5 text-zinc-400 transition hover:bg-[#24262B] lg:hidden"
+            className="retro-btn relative flex min-h-[34px] min-w-[34px] items-center justify-center p-1.5 text-[#C2C7D0] lg:hidden"
             aria-label="Toggle chat"
           >
-            <MessageSquare className="h-4 w-4 stroke-[1.5]" />
+            <MessageSquare className="h-4 w-4" />
             {hasUnread && !drawerOpen && (
-              <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#D49A3A]" />
+              <span className="absolute right-1 top-1 h-2 w-2 bg-[#E5A93B]" />
             )}
           </button>
         </div>
       </header>
 
-      {/* Frameless Hairline-Divided Workspace */}
+      {/* Main Chiseled Hardware Workspace */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-        {/* Left Rail (220px slim on desktop, horizontal strip on mobile/tablet) */}
-        <aside className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-white/[0.06] px-3 py-1.5 lg:w-[220px] lg:flex-col lg:items-stretch lg:overflow-y-auto lg:border-b-0 lg:border-r lg:py-4">
-          <div className="hidden items-center justify-between px-1.5 pb-1 lg:flex">
-            <span className="text-xs font-medium text-zinc-400">
-              Active players ({sync.playerList.length}/5)
+        {/* Left Panel: ACTIVE PLAYERS */}
+        <aside className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b-2 border-[#101216] bg-[#262930] px-2.5 py-1.5 lg:w-[228px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:border-b-0 lg:border-r-2 lg:p-0">
+          {/* 24px Classic Title Bar (Desktop) */}
+          <div className="retro-titlebar hidden h-6 items-center justify-between px-2.5 lg:flex">
+            <span className="font-pixel text-[10px] uppercase text-[#E6E8EC]">
+              ACTIVE PLAYERS ({sync.playerList.length}/5)
             </span>
+            <span className="font-pixel text-[9px] text-[#8CE070]">● LIVE</span>
           </div>
 
-          <div className="flex flex-row gap-1.5 lg:flex-col">
+          <div className="flex flex-row gap-1.5 lg:flex-col lg:p-2.5">
             {sync.playerList.map((p, idx) => {
               const isTurn = p.id === activeTurnId;
               const isRoomHost = p.id === sync.roomState.hostId;
@@ -222,53 +236,45 @@ export function RoomShell({ sync }: RoomShellProps) {
               return (
                 <div
                   key={p.id}
-                  className={`flex min-w-[140px] items-center gap-2.5 rounded-lg px-2 py-1.5 transition lg:min-w-0 ${
-                    isTurn ? 'bg-[#1B1C20]' : 'hover:bg-[#1B1C20]/60'
+                  className={`flex min-w-[140px] items-center gap-2 px-2 py-1.5 lg:min-w-0 ${
+                    isTurn ? 'retro-lcd' : 'retro-well'
                   }`}
                 >
-                  {/* Circular Monogram Avatar */}
                   <div
                     style={{ backgroundColor: pigment }}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-[#131416]"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#0A0C0B] font-pixel text-[10px] font-bold text-[#14120E]"
                   >
                     {p.name.slice(0, 2).toUpperCase()}
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-medium text-zinc-100">
+                    <div className="flex items-center gap-1">
+                      <span className="truncate text-xs font-semibold">
                         {p.name}
                       </span>
                       {isRoomHost && (
-                        <Crown className="h-3 w-3 shrink-0 stroke-[1.5] text-[#D49A3A]" />
+                        <Crown className="h-3 w-3 shrink-0 text-[#E5A93B]" />
                       )}
                       {playerBadges[p.id] && (
-                        <span className="shrink-0 rounded-full border border-white/[0.1] bg-[#24262B] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[#ECEAE4]">
+                        <span className="shrink-0 border border-[#525866] bg-[#2E323B] px-1 py-0.5 font-pixel text-[8px] leading-none text-[#E5A93B]">
                           {playerBadges[p.id].label}
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                      <span className="font-mono">{p.score} pts</span>
-                      {p.isBot && <span>Bot</span>}
+                    <div className="flex items-center gap-2 text-[10px] opacity-80">
+                      <span className="font-mono">{p.score} PTS</span>
+                      {p.isBot && <span className="font-pixel text-[8px]">CPU</span>}
                     </div>
                   </div>
-
-                  {isTurn && (
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full bg-[#3D9970]"
-                      title="Current turn"
-                    />
-                  )}
 
                   {sync.isHost && p.isBot && (
                     <button
                       onClick={() => sync.removeBot(p.id)}
-                      className="rounded p-0.5 text-zinc-500 transition hover:text-zinc-200"
+                      className="p-0.5 text-[#9DA5B4] hover:text-[#E6E8EC]"
                       title="Remove bot"
                       aria-label={`Remove ${p.name}`}
                     >
-                      <X className="h-3.5 w-3.5 stroke-[1.5]" />
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
@@ -277,27 +283,31 @@ export function RoomShell({ sync }: RoomShellProps) {
           </div>
 
           {sync.isHost && sync.playerList.length < 5 && (
-            <button
-              onClick={() => {
-                audioEngine.playUiPop(600);
-                sync.addBot();
-              }}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:bg-[#1B1C20] hover:text-zinc-200"
-            >
-              <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Add bot</span>
-            </button>
+            <div className="shrink-0 lg:px-2.5 lg:pb-2.5">
+              <button
+                onClick={() => {
+                  audioEngine.playUiPop(600);
+                  sync.addBot();
+                }}
+                className="retro-btn flex items-center justify-center gap-1.5 px-2.5 py-1.5 font-pixel text-[10px] uppercase lg:w-full"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>ADD BOT</span>
+              </button>
+            </div>
           )}
 
-          {/* Compact Inline Quick Reactions */}
-          <div className="mt-auto hidden border-t border-white/[0.06] pt-3 lg:block">
-            <p className="px-1.5 text-[11px] font-medium text-zinc-500">Quick note</p>
-            <div className="mt-1.5 flex flex-wrap gap-1 px-1">
+          {/* Quick Reactions (Desktop) */}
+          <div className="mt-auto hidden border-t-2 border-[#101216] p-2.5 lg:block">
+            <p className="mb-1.5 font-pixel text-[9px] uppercase text-[#9DA5B4]">
+              QUICK MACROS
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
               {QUICK_REACTIONS.map((label) => (
                 <button
                   key={label}
                   onClick={() => sync.sendReaction(label)}
-                  className="rounded-md bg-[#1B1C20] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#24262B]"
+                  className="retro-btn px-2 py-1 font-pixel text-[9px] uppercase text-[#E6E8EC]"
                 >
                   {label}
                 </button>
@@ -306,71 +316,74 @@ export function RoomShell({ sync }: RoomShellProps) {
           </div>
         </aside>
 
-        {/* Center Stage (Generous Breathing Room) */}
-        <main className="relative min-w-0 flex-1 overflow-y-auto p-2.5 pb-4 sm:p-4 sm:pb-6 lg:px-8 lg:py-5">
+        {/* Center Stage */}
+        <main className="relative min-w-0 flex-1 overflow-y-auto p-2.5 pb-4 sm:p-4 sm:pb-6 lg:px-6 lg:py-4">
           {sync.roomState.activeGame === 'snakes' && <SnakesLadders sync={sync} />}
           {sync.roomState.activeGame === 'ludo' && <LudoBlitz sync={sync} />}
           {sync.roomState.activeGame === 'uno' && <UnoBlitz sync={sync} />}
+          {sync.roomState.activeGame === 'dots' && <DotsBoxes sync={sync} />}
+          {sync.roomState.activeGame === 'connect4' && <ConnectFourSprint sync={sync} />}
         </main>
 
-        {/* Mobile/Tablet Backdrop for Chat Drawer */}
+        {/* Mobile/Tablet Backdrop */}
         {drawerOpen && (
           <div
             onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] lg:hidden"
+            className="fixed inset-0 z-30 bg-black/60 lg:hidden"
           />
         )}
 
-        {/* Right Rail (260px on desktop, slide-up drawer on mobile/tablet) */}
+        {/* Right Panel: COMMS // CHAT */}
         <aside
           className={`${
             drawerOpen ? 'flex' : 'hidden'
-          } fixed inset-x-0 bottom-0 z-40 h-[58dvh] w-full shrink-0 flex-col rounded-t-2xl border-t border-white/[0.1] bg-[#131416] shadow-2xl lg:static lg:z-auto lg:flex lg:h-auto lg:w-[260px] lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none`}
+          } fixed inset-x-0 bottom-0 z-40 h-[58dvh] w-full shrink-0 flex-col border-t-2 border-[#3E434F] bg-[#262930] lg:static lg:z-auto lg:flex lg:h-auto lg:w-[264px] lg:border-l-2 lg:border-t-0 lg:border-[#101216]`}
         >
-          <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
-            <span className="text-xs font-medium text-zinc-400">Table chat</span>
+          <div className="retro-titlebar flex h-6 items-center justify-between px-2.5">
+            <span className="font-pixel text-[10px] uppercase text-[#E6E8EC]">
+              COMMS // CHAT
+            </span>
             <button
               onClick={() => setDrawerOpen(false)}
-              className="rounded p-1 text-zinc-400 hover:text-zinc-200 lg:hidden"
+              className="text-[#E6E8EC] lg:hidden"
               aria-label="Close chat"
             >
-              <X className="h-4 w-4 stroke-[1.5]" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {/* Quick Reactions inside mobile/tablet drawer */}
-          <div className="flex flex-wrap gap-1.5 border-b border-white/[0.06] px-4 py-2 lg:hidden">
+          <div className="flex flex-wrap gap-1.5 border-b-2 border-[#101216] p-2 lg:hidden">
             {QUICK_REACTIONS.map((label) => (
               <button
                 key={label}
                 onClick={() => sync.sendReaction(label)}
-                className="min-h-[34px] rounded-md bg-[#1B1C20] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#24262B]"
+                className="retro-btn min-h-[32px] px-2 py-1 font-pixel text-[9px] uppercase"
               >
                 {label}
               </button>
             ))}
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
+          <div className="retro-well m-2 flex-1 space-y-2 overflow-y-auto p-2.5">
             {sync.messages.map((m) =>
               m.system ? (
-                <p key={m.id} className="text-[11px] leading-relaxed text-zinc-500">
-                  {m.text}
+                <p key={m.id} className="text-[11px] leading-snug text-[#8CE070]">
+                  [SYS] {m.text}
                 </p>
               ) : (
                 <div key={m.id} className="space-y-0.5">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-medium text-zinc-200">
+                    <span className="text-xs font-semibold text-[#E5A93B]">
                       {m.senderName}
                     </span>
-                    <span className="font-mono text-[10px] text-zinc-600">
+                    <span className="font-mono text-[10px] text-[#6B7280]">
                       {new Date(m.timestamp).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}
                     </span>
                   </div>
-                  <p className="break-words text-xs leading-relaxed text-zinc-400">
+                  <p className="break-words text-xs leading-snug text-[#E6E8EC]">
                     {m.text}
                   </p>
                 </div>
@@ -379,22 +392,22 @@ export function RoomShell({ sync }: RoomShellProps) {
             <div ref={chatEndRef} />
           </div>
 
-          <form onSubmit={handleSendChat} className="border-t border-white/[0.06] p-3">
-            <div className="flex items-center gap-1.5 rounded-lg bg-[#1B1C20] px-2.5 py-1.5 border border-white/[0.06] focus-within:border-white/20">
+          <form onSubmit={handleSendChat} className="border-t-2 border-[#101216] p-2">
+            <div className="flex items-center gap-1.5">
               <input
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Write a message..."
+                placeholder="Type message..."
                 maxLength={280}
-                className="w-full bg-transparent text-xs text-zinc-100 placeholder-zinc-500 outline-none"
+                className="retro-well min-w-0 flex-1 px-2.5 py-1.5 text-xs text-[#E6E8EC] placeholder-[#6B7280] focus:outline-none"
               />
               <button
                 type="submit"
-                className="rounded p-1 text-zinc-400 transition hover:text-zinc-100"
+                className="retro-btn flex h-8 w-8 shrink-0 items-center justify-center text-[#E6E8EC]"
                 aria-label="Send message"
               >
-                <Send className="h-3.5 w-3.5 stroke-[1.5]" />
+                <Send className="h-3.5 w-3.5" />
               </button>
             </div>
           </form>

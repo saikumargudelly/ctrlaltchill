@@ -13,7 +13,7 @@ interface LudoBlitzProps {
   sync: RoomSyncContext;
 }
 
-const COLORS = ['#D9534F', '#3D9970', '#D49A3A', '#4A77B5', '#8C7AE6'];
+const COLORS = ['#B83232', '#267347', '#C98A1E', '#255C99', '#6B46C1'];
 const CELL = 40; // 15 * 40 = 600px
 
 // Classic 52-square clockwise outer path (row, col) on a 15x15 grid
@@ -579,80 +579,74 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-center gap-4 lg:flex-row lg:items-start lg:gap-6">
-      {/* Left: Classic 15x15 Boxed Square Ludo Board */}
-      <div className="relative w-full min-w-0 max-w-[min(92vw,calc(100dvh-295px),500px)] rounded-xl border border-white/[0.06] bg-[#1B1C20] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.45)] sm:max-w-[min(68vw,calc(100dvh-280px),560px)] sm:p-4 lg:max-w-[min(46vw,calc(100dvh-195px),580px)]">
-        <div className="mb-2 flex items-center justify-between gap-2 px-0.5 sm:mb-3">
-          <span className="text-[13px] font-medium text-[#A1A1AA]">
-            {isFivePlayer ? 'Five-player Ludo' : 'Classic Ludo'}
+      {/* Left: Classic Windows 98 / PS1 15x15 Boxed Square Ludo Board */}
+      <div className="retro-panel relative w-full min-w-0 max-w-[min(92vw,calc(100dvh-295px),500px)] overflow-hidden sm:max-w-[min(68vw,calc(100dvh-280px),560px)] lg:max-w-[min(46vw,calc(100dvh-195px),580px)]">
+        <div className="retro-titlebar flex h-6 items-center justify-between gap-2 px-2.5">
+          <span className="font-pixel text-[10px] uppercase text-[#E6E8EC]">
+            {isFivePlayer ? 'LUDO_5P_PENTAGON' : 'LUDO_98_CLASSIC'}
           </span>
           <div className="flex items-center gap-1.5">
             {sync.isHost && (
-              <div className="flex rounded-lg border border-white/[0.06] bg-[#131416] p-0.5">
+              <div className="flex items-center gap-1">
                 {([4, 2] as const).map((cnt) => (
                   <button
                     key={cnt}
                     onClick={() => sync.dispatchGameAction({ type: 'LUDO_SET_MODE', tokenCount: cnt })}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                    className={`px-1.5 py-0.5 font-pixel text-[9px] uppercase ${
                       tokenCount === cnt
-                        ? 'bg-[#24262B] text-[#F4F4F5]'
-                        : 'text-[#71717A] hover:text-[#A1A1AA]'
+                        ? 'retro-btn-amber font-bold'
+                        : 'retro-btn text-[#C2C7D0]'
                     }`}
                   >
-                    {cnt === 4 ? 'Classic 4P' : 'Fast 2P'}
+                    {cnt === 4 ? '4P' : '2P'}
                   </button>
                 ))}
               </div>
             )}
             <button
               onClick={() => sync.dispatchGameAction({ type: 'LUDO_RESET' })}
-              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#24262B] px-2 py-1 text-[11px] font-medium text-[#A1A1AA] transition hover:bg-[#2C2E35] hover:text-[#F4F4F5] lg:hidden"
+              className="retro-btn flex items-center gap-1 px-1.5 py-0.5 font-pixel text-[9px] uppercase lg:hidden"
               title="Reset board"
             >
-              <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
-              <span>Reset</span>
+              <RotateCcw className="h-2.5 w-2.5" />
+              <span>RST</span>
             </button>
           </div>
         </div>
 
-        {/* Turn Status Line */}
-        {!ludo.winnerId && (
-          <div className="mb-3 flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#131416]/60 px-3 py-2 text-[13px]">
-            <div className="flex items-center gap-2">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isMyTurn ? 'bg-[#3D9970]' : 'bg-[#71717A]'
-                }`}
-              />
-              <span className={isMyTurn ? 'font-medium text-[#F4F4F5]' : 'text-[#A1A1AA]'}>
+        <div className="p-2 sm:p-2.5">
+          {/* Backlit Dot-Matrix LCD Turn Strip */}
+          {!ludo.winnerId && (
+            <div className="retro-lcd mb-2 flex items-center justify-between px-2.5 py-1 text-[11px]">
+              <span className="truncate font-pixel text-[10px] uppercase">
+                ► {activePlayer?.isBot ? 'CPU: ' : ''}
+                {(activePlayer?.name ?? '...').toUpperCase()} —{' '}
                 {isMyTurn
                   ? ludo.mustSelectToken
-                    ? 'Select a highlighted pawn to move'
-                    : 'Your turn — roll dice'
+                    ? 'SELECT PAWN'
+                    : 'YOUR TURN'
                   : activePlayer?.isBot
-                  ? `${activePlayer.name} is ${ludo.mustSelectToken ? 'moving...' : 'rolling...'}`
-                  : `Waiting for ${activePlayer?.name ?? '...'}`}
+                  ? ludo.mustSelectToken
+                    ? 'MOVING...'
+                    : 'ROLLING...'
+                  : 'WAIT'}
               </span>
+              {ludo.bonusRoll && (
+                <span className="font-pixel text-[9px] text-[#E5A93B]">BONUS</span>
+              )}
             </div>
-            {ludo.bonusRoll && (
-              <span className="text-[11px] font-medium text-[#D49A3A]">Bonus roll</span>
-            )}
-          </div>
-        )}
+          )}
 
-        {passBanner && (
-          <div className="pointer-events-none absolute left-1/2 top-14 z-30 -translate-x-1/2 rounded-lg border border-white/[0.1] bg-[#1B1C20] px-4 py-2 text-[12px] font-medium text-[#D49A3A] shadow-xl">
-            {passBanner}
-          </div>
-        )}
-        <div
-          className={`relative mx-auto aspect-square w-full overflow-hidden rounded-xl border bg-[#1E2025] transition ${
-            captureFlash
-              ? 'border-[#D9534F]'
-              : isMyTurn
-              ? 'border-white/[0.14]'
-              : 'border-white/[0.07]'
-          }`}
-        >
+          {passBanner && (
+            <div className="retro-panel pointer-events-none absolute left-1/2 top-14 z-30 -translate-x-1/2 px-3 py-1.5 font-pixel text-[10px] text-[#E5A93B]">
+              {passBanner}
+            </div>
+          )}
+          <div
+            className={`retro-well relative mx-auto aspect-square w-full overflow-hidden ${
+              captureFlash ? 'ring-2 ring-[#C93B3B]' : ''
+            }`}
+          >
           <svg viewBox="0 0 600 600" className="h-full w-full">
             <defs>
               <radialGradient id="wellShadow" cx="50%" cy="60%" r="55%">
@@ -661,10 +655,10 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                 <stop offset="100%" stopColor="#111214" />
               </radialGradient>
             </defs>
-            <rect width="600" height="600" fill="#1E2025" />
+            <rect width="600" height="600" fill="#22252C" />
             {!isFivePlayer ? (
               <>
-                {/* 4 Corner 6x6 Home Yards */}
+                {/* 4 Corner 6x6 Solid Retro Home Yards */}
                 {YARD_ORIGINS.map(([yr, yc], armIdx) => {
                   const color = COLORS[armIdx];
                   const owner = sync.playerList[armIdx];
@@ -677,37 +671,41 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                         width={6 * CELL}
                         height={6 * CELL}
                         fill={color}
-                        fillOpacity={isYardTurn ? '0.24' : '0.18'}
-                        stroke={isYardTurn ? color : 'rgba(255,255,255,0.08)'}
-                        strokeWidth={isYardTurn ? '2.5' : '1'}
+                        stroke={isYardTurn ? '#ECE8DD' : '#101216'}
+                        strokeWidth={isYardTurn ? '3' : '2'}
                       />
-                      {/* Inner dark recessed square */}
+                      {/* Recessed dark-slate plate */}
                       <rect
                         x={yc * CELL + 28}
                         y={yr * CELL + 28}
                         width={6 * CELL - 56}
                         height={6 * CELL - 56}
-                        rx="12"
-                        fill="#18191D"
-                        stroke={color}
-                        strokeOpacity="0.6"
-                        strokeWidth="1.5"
+                        rx="2"
+                        fill="#16181D"
+                        stroke="#0B0C0F"
+                        strokeWidth="2"
                       />
-                      {/* 4 circular pawn sockets */}
+                      {/* 4 sharp-edged circular pawn sockets */}
                       {[0, 1, 2, 3].map((slot) => {
                         const sx = (slot % 2 === 0 ? yc + 2.1 : yc + 3.9) * CELL;
                         const sy = (slot < 2 ? yr + 2.1 : yr + 3.9) * CELL;
                         return (
                           <g key={slot}>
-                            <circle cx={sx} cy={sy - 0.5} r="17" fill="rgba(255,255,255,0.04)" />
-                            <circle cx={sx} cy={sy + 2} r="17" fill="rgba(0,0,0,0.45)" />
                             <circle
                               cx={sx}
                               cy={sy}
-                              r="16.5"
-                              fill="url(#wellShadow)"
+                              r="17"
+                              fill="#0F1115"
+                              stroke="#0B0C0F"
+                              strokeWidth="2"
+                            />
+                            <circle
+                              cx={sx}
+                              cy={sy}
+                              r="14"
+                              fill="none"
                               stroke={color}
-                              strokeOpacity="0.45"
+                              strokeOpacity="0.55"
                               strokeWidth="1.5"
                             />
                           </g>
@@ -718,11 +716,11 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                           x={yc * CELL + 120}
                           y={yr * CELL + 19}
                           fontSize="11"
-                          fontWeight="600"
-                          fill={color}
+                          fontWeight="700"
+                          fill="#ECE8DD"
                           textAnchor="middle"
                         >
-                          {owner.name.slice(0, 14)}
+                          {owner.name.slice(0, 14).toUpperCase()}
                         </text>
                       )}
                     </g>
@@ -740,18 +738,17 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                         y={r * CELL}
                         width={CELL}
                         height={CELL}
-                        fill={startArm >= 0 ? COLORS[startArm] : '#1E2025'}
-                        fillOpacity={startArm >= 0 ? 0.72 : 1}
-                        stroke="rgba(255,255,255,0.07)"
+                        fill={startArm >= 0 ? COLORS[startArm] : idx % 2 === 0 ? '#2C303A' : '#252932'}
+                        stroke="#121418"
                         strokeWidth="1"
                       />
                       {startArm >= 0 && (
                         <text
                           x={c * CELL + CELL / 2}
                           y={r * CELL + 25}
-                          fontSize="15"
+                          fontSize="16"
                           fontWeight="700"
-                          fill="#F4F4F5"
+                          fill="#ECE8DD"
                           textAnchor="middle"
                         >
                           {START_ARROWS_4[startArm]}
@@ -762,7 +759,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                           x={c * CELL + CELL / 2}
                           y={r * CELL + 26}
                           fontSize="16"
-                          fill="#A1A1AA"
+                          fill="#E5A93B"
                           textAnchor="middle"
                         >
                           ★
@@ -772,7 +769,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                   );
                 })}
 
-                {/* 4 Colored Home-Stretch Columns (5 squares each) */}
+                {/* 4 Solid Colored Home-Stretch Columns */}
                 {HOME_STRETCH_4.map((lane, armIdx) =>
                   lane.map(([r, c], si) => (
                     <rect
@@ -782,23 +779,22 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                       width={CELL}
                       height={CELL}
                       fill={COLORS[armIdx]}
-                      fillOpacity="0.2"
-                      stroke={COLORS[armIdx]}
-                      strokeOpacity="0.45"
-                      strokeWidth="1"
+                      fillOpacity="0.88"
+                      stroke="#121418"
+                      strokeWidth="1.5"
                     />
                   ))
                 )}
 
                 {/* Center Finish Crown */}
                 <g>
-                  <polygon points="240,240 300,300 240,360" fill={COLORS[0]} fillOpacity="0.82" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-                  <polygon points="240,240 360,240 300,300" fill={COLORS[1]} fillOpacity="0.82" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-                  <polygon points="360,240 360,360 300,300" fill={COLORS[2]} fillOpacity="0.82" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-                  <polygon points="240,360 360,360 300,300" fill={COLORS[3]} fillOpacity="0.82" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-                  <rect x="240" y="240" width="120" height="120" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="1.5" />
-                  <circle cx="300" cy="300" r="22" fill="#18191D" stroke="#D49A3A" strokeWidth="1.75" />
-                  <polygon points="291,306 293,294 297,299 300,292 303,299 307,294 309,306" fill="#D49A3A" />
+                  <polygon points="240,240 300,300 240,360" fill={COLORS[0]} stroke="#121418" strokeWidth="1.5" />
+                  <polygon points="240,240 360,240 300,300" fill={COLORS[1]} stroke="#121418" strokeWidth="1.5" />
+                  <polygon points="360,240 360,360 300,300" fill={COLORS[2]} stroke="#121418" strokeWidth="1.5" />
+                  <polygon points="240,360 360,360 300,300" fill={COLORS[3]} stroke="#121418" strokeWidth="1.5" />
+                  <rect x="240" y="240" width="120" height="120" fill="none" stroke="#101216" strokeWidth="2" />
+                  <circle cx="300" cy="300" r="22" fill="#16181D" stroke="#E5A93B" strokeWidth="2" />
+                  <polygon points="291,306 293,294 297,299 300,292 303,299 307,294 309,306" fill="#E5A93B" />
                 </g>
               </>
             ) : (
@@ -815,13 +811,12 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                         y="-13"
                         width="26"
                         height="26"
-                        fill={startArm >= 0 ? COLORS[startArm] : '#1E2025'}
-                        fillOpacity={startArm >= 0 ? 0.72 : 1}
-                        stroke="rgba(255,255,255,0.08)"
+                        fill={startArm >= 0 ? COLORS[startArm] : '#2C303A'}
+                        stroke="#121418"
                         strokeWidth="1"
                       />
                       {isStar && (
-                        <text x="0" y="4" fontSize="11" fill="#A1A1AA" textAnchor="middle">
+                        <text x="0" y="4" fontSize="11" fill="#E5A93B" textAnchor="middle">
                           ★
                         </text>
                       )}
@@ -839,17 +834,16 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                         width="24"
                         height="24"
                         fill={COLORS[arm]}
-                        fillOpacity="0.2"
-                        stroke={COLORS[arm]}
-                        strokeOpacity="0.45"
+                        fillOpacity="0.88"
+                        stroke="#121418"
                         strokeWidth="1"
                         transform={`rotate(${hs.angle} ${hs.x} ${hs.y})`}
                       />
                     );
                   })
                 )}
-                <circle cx="300" cy="300" r="32" fill="#18191D" stroke="#D49A3A" strokeWidth="1.75" />
-                <polygon points="289,307 291,293 296,299 300,290 304,299 309,293 311,307" fill="#D49A3A" />
+                <circle cx="300" cy="300" r="32" fill="#16181D" stroke="#E5A93B" strokeWidth="2" />
+                <polygon points="289,307 291,293 296,299 300,290 304,299 309,293 311,307" fill="#E5A93B" />
               </>
             )}
 
@@ -982,20 +976,21 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
           </svg>
 
           {ludo.winnerId && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#131416]/85 backdrop-blur-sm">
-              <Trophy className="h-9 w-9 text-[#D49A3A]" strokeWidth={1.5} />
-              <h3 className="mt-2 text-xl font-semibold text-[#F4F4F5]">
-                {sync.roomState.players[ludo.winnerId]?.name ?? 'Winner'} wins Ludo
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#121513]/95">
+              <Trophy className="h-9 w-9 text-[#E5A93B]" />
+              <h3 className="mt-2 font-pixel text-sm uppercase text-[#8CE070]">
+                {sync.roomState.players[ludo.winnerId]?.name ?? 'Winner'} WINS LUDO
               </h3>
               <button
                 onClick={() => sync.dispatchGameAction({ type: 'LUDO_RESET' })}
-                className="mt-4 flex items-center gap-2 rounded-lg bg-[#F4F4F5] px-4 py-2 text-[13px] font-medium text-[#131416] transition hover:bg-white"
+                className="retro-btn-amber mt-4 flex items-center gap-2 px-4 py-2 font-pixel text-[11px] uppercase"
               >
-                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Play again
+                <RotateCcw className="h-3.5 w-3.5" />
+                PLAY AGAIN
               </button>
             </div>
           )}
+          </div>
         </div>
       </div>
 
@@ -1011,16 +1006,16 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
           actionLog={ludo.log}
         />
 
-        <div className="hidden items-center justify-between rounded-xl border border-white/[0.06] bg-[#1B1C20] p-4 lg:flex">
-          <span className="text-[12px] text-[#71717A]">
-            Click a highlighted pawn on the board to move.
+        <div className="retro-panel hidden items-center justify-between p-3 lg:flex">
+          <span className="text-[11px] text-[#9DA5B4]">
+            Click a highlighted pawn on the board.
           </span>
           <button
             onClick={() => sync.dispatchGameAction({ type: 'LUDO_RESET' })}
-            className="ml-3 flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#24262B] px-2.5 py-1.5 text-[12px] font-medium text-[#A1A1AA] transition hover:bg-[#2C2E35] hover:text-[#F4F4F5]"
+            className="retro-btn ml-2 flex shrink-0 items-center gap-1 px-2.5 py-1.5 font-pixel text-[10px] uppercase"
           >
-            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
-            Reset
+            <RotateCcw className="h-3 w-3" />
+            RESET
           </button>
         </div>
       </div>

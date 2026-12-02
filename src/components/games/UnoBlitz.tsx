@@ -19,11 +19,11 @@ interface UnoBlitzProps {
 }
 
 const COLOR_HEX: Record<UnoColor, string> = {
-  crimson: '#D9534F',
-  emerald: '#3D9970',
-  cobalt: '#4A77B5',
-  amber: '#D49A3A',
-  wild: '#24262B',
+  crimson: '#C93B3B',
+  emerald: '#2E8B57',
+  cobalt: '#2B6CB0',
+  amber: '#D99B26',
+  wild: '#262930',
 };
 
 const ACTIVE_COLORS: UnoActiveColor[] = ['crimson', 'emerald', 'cobalt', 'amber'];
@@ -84,11 +84,11 @@ function canPlayCard(card: UnoCard, top: UnoCard | undefined, activeColor: UnoAc
 }
 
 const CARD_FACES: Record<UnoColor, string> = {
-  crimson: 'linear-gradient(155deg, #D9534F 0%, #B8423E 100%)',
-  emerald: 'linear-gradient(155deg, #3D9970 0%, #2F7A59 100%)',
-  cobalt: 'linear-gradient(155deg, #4A77B5 0%, #385D91 100%)',
-  amber: 'linear-gradient(155deg, #D49A3A 0%, #B57F27 100%)',
-  wild: 'linear-gradient(155deg, #2C2E35 0%, #1E2025 100%)',
+  crimson: '#C93B3B',
+  emerald: '#2E8B57',
+  cobalt: '#2B6CB0',
+  amber: '#D99B26',
+  wild: '#262930',
 };
 
 function EditorialCard({
@@ -144,47 +144,38 @@ function EditorialCard({
       style={{
         marginLeft: overlapMargin,
         zIndex: tilt.active ? 50 : undefined,
-        background: '#ECEAE4',
+        background: '#ECE8DD',
         transform: tilt.active
-          ? `perspective(600px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) rotate(0deg) scale(1.06) translateY(-18px)`
+          ? `translateY(-16px) scale(1.06)`
           : `rotate(${fanAngle}deg) translateY(${fanLift}px)`,
-        transition: tilt.active
-          ? 'transform 60ms ease-out'
-          : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+        transition: 'transform 140ms steps(4, end)',
       }}
-      className={`relative flex h-[78px] w-[54px] shrink-0 overflow-hidden rounded-[8px] p-[2.5px] text-left shadow-[0_8px_20px_rgba(0,0,0,0.42)] sm:h-[98px] sm:w-[68px] sm:rounded-[9px] sm:p-[3px] md:h-[112px] md:w-[78px] md:rounded-[10px] md:p-[3.5px] ${
+      className={`relative flex h-[78px] w-[54px] shrink-0 overflow-hidden rounded-[3px] border-2 border-[#101216] p-[2px] text-left shadow-[2px_2px_0_#101216] sm:h-[98px] sm:w-[68px] sm:p-[3px] md:h-[112px] md:w-[78px] ${
         playable
-          ? 'cursor-pointer ring-1 ring-[#ECEAE4]/80'
+          ? 'cursor-pointer ring-1 ring-[#E5A93B]'
           : dimmed
-          ? 'cursor-not-allowed brightness-[0.6] saturate-[0.75]'
+          ? 'cursor-not-allowed brightness-[0.65] saturate-[0.75]'
           : 'cursor-default'
       }`}
     >
-      {/* Matte Pigment Inner Face */}
+      {/* Solid Flat Retro Card Face */}
       <div
-        style={{ background: CARD_FACES[card.color] }}
-        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[6px] p-1 sm:rounded-[7px] sm:p-1.5"
+        style={{ backgroundColor: CARD_FACES[card.color] }}
+        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[1px] border border-[#101216] p-1 sm:p-1.5"
       >
-        {/* Subtle paper sheen */}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: tilt.active
-              ? `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 60%)`
-              : 'linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0) 48%)',
-          }}
-        />
-
-        <span className="relative z-10 text-[10px] font-bold leading-none tracking-tight text-[#ECEAE4] sm:text-xs">
+        <span className="relative z-10 font-pixel text-[9px] font-bold leading-none text-[#ECE8DD] drop-shadow-[1px_1px_0_#101216] sm:text-[11px]">
           {cardGlyph(card.value)}
         </span>
 
-        {/* Swiss Geometric Center Emblem */}
+        {/* Retro Central Badge */}
         <div className="relative z-10 flex items-center justify-center self-center">
-          <div className="flex h-7 w-6 -rotate-12 items-center justify-center rounded-[50%] border border-[#ECEAE4]/35 bg-[#131416]/20 sm:h-9 sm:w-8 md:h-11 md:w-9">
+          <div className="flex h-7 w-6 items-center justify-center rounded-[2px] border-2 border-[#ECE8DD]/60 bg-[#101216]/35 sm:h-9 sm:w-8 md:h-10 md:w-9">
             <span
-              className="rotate-12 text-sm font-bold tracking-tight sm:text-lg md:text-xl"
-              style={{ color: isWild ? '#D49A3A' : '#ECEAE4' }}
+              className="font-pixel text-xs font-bold sm:text-base md:text-lg"
+              style={{
+                color: isWild ? '#E5A93B' : '#ECE8DD',
+                textShadow: '1px 1px 0 #101216',
+              }}
             >
               {cardGlyph(card.value)}
             </span>
@@ -193,13 +184,13 @@ function EditorialCard({
 
         <div className="relative z-10 flex items-end justify-between">
           {(card.value === 'SWAP' || card.value === 'DROP_COLOR' || card.value === 'WILD') ? (
-            <span className="text-[6px] font-semibold tracking-wider text-[#ECEAE4]/85 sm:text-[7.5px]">
+            <span className="font-pixel text-[6px] tracking-wider text-[#ECE8DD] sm:text-[7px]">
               {cardLabel(card.value)}
             </span>
           ) : (
             <span />
           )}
-          <span className="text-[10px] font-bold leading-none tracking-tight text-[#ECEAE4] sm:text-xs">
+          <span className="font-pixel text-[9px] font-bold leading-none text-[#ECE8DD] drop-shadow-[1px_1px_0_#101216] sm:text-[11px]">
             {cardGlyph(card.value)}
           </span>
         </div>
@@ -638,312 +629,288 @@ export function UnoBlitz({ sync }: UnoBlitzProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-2.5 sm:gap-3">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-[#1B1C20] px-3 py-2 sm:px-4 sm:py-2.5">
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <Layers className="h-4 w-4 shrink-0 text-[#D9534F]" strokeWidth={1.5} />
-          <div>
-            <h2 className="text-[13px] font-semibold text-[#F4F4F5] sm:text-[14px]">
-              UNO: No Mercy
-            </h2>
-            <p className="hidden text-[12px] text-[#71717A] sm:block">
-              Stack +2/+4 penalties, swap hands, drop color, call UNO in 2.5s
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {uno.drawStack > 0 && (
-            <span className="rounded-md bg-[#D9534F]/15 px-2.5 py-1 font-mono text-[12px] font-semibold text-[#D9534F]">
-              Stack +{uno.drawStack}
-            </span>
-          )}
-          {uno.phase !== 'playing' && (
-            <button
-              onClick={() => {
-                audioEngine.playCardSnap();
-                sync.dispatchGameAction({ type: 'UNO_START' });
-              }}
-              className="flex items-center gap-1.5 rounded-lg bg-[#F4F4F5] px-3.5 py-2 text-[13px] font-medium text-[#131416] transition hover:bg-white"
-            >
-              {uno.phase === 'gameover' ? (
-                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-              ) : (
-                <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.75} />
-              )}
-              {uno.phase === 'gameover' ? 'Deal rematch' : 'Deal 108-card deck'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Turn Status Line */}
-      {uno.phase === 'playing' && (
-        <div className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#1B1C20] px-3.5 py-2 text-[13px]">
-          <div className="flex items-center gap-2">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isMyTurn ? 'bg-[#3D9970]' : 'bg-[#71717A]'
-              }`}
-            />
-            <span className={isMyTurn ? 'font-medium text-[#F4F4F5]' : 'text-[#A1A1AA]'}>
-              {isMyTurn
-                ? 'Your turn — play a card or draw'
-                : activePlayer?.isBot
-                ? `${activePlayer.name} is thinking...`
-                : `Waiting for ${activePlayer?.name ?? '...'}`}
-            </span>
-          </div>
-          <span className="text-[12px] text-[#71717A]">
-            Active color:{' '}
-            <span className="font-medium capitalize" style={{ color: COLOR_HEX[uno.activeColor] }}>
-              {uno.activeColor}
-            </span>
+      {/* Main UNO Hardware Window */}
+      <div className="retro-panel overflow-hidden">
+        <div className="retro-titlebar flex h-6 items-center justify-between px-2.5">
+          <span className="flex items-center gap-1.5 font-pixel text-[10px] uppercase text-[#E6E8EC]">
+            <Layers className="h-3 w-3 text-[#E5A93B]" />
+            UNO_NO_MERCY
           </span>
-        </div>
-      )}
-
-      {/* Matte Slate Table */}
-      <div
-        className={`relative flex min-h-[175px] flex-col items-center justify-between rounded-xl border bg-[#1B1C20] p-3 shadow-[0_16px_40px_rgba(0,0,0,0.45)] sm:min-h-[230px] sm:p-4 ${
-          isMyTurn ? 'border-white/[0.14]' : 'border-white/[0.06]'
-        }`}
-      >
-        {/* Opponents Row */}
-        <div className="flex w-full flex-wrap items-center justify-center gap-3">
-          {sync.playerList.map((p) => {
-            const count = (uno.hands[p.id] ?? []).length;
-            const isTurn = uno.phase === 'playing' && activePlayer?.id === p.id;
-            const isSafe = uno.unoSafe[p.id];
-            return (
-              <div
-                key={p.id}
-                className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 transition ${
-                  isTurn
-                    ? 'border-white/[0.18] bg-[#24262B]'
-                    : 'border-white/[0.06] bg-[#131416]/50'
-                }`}
+          <div className="flex items-center gap-2">
+            {uno.drawStack > 0 && (
+              <span className="font-pixel text-[9px] text-[#E85656]">
+                STACK +{uno.drawStack}
+              </span>
+            )}
+            {uno.phase !== 'playing' && (
+              <button
+                onClick={() => {
+                  audioEngine.playCardSnap();
+                  sync.dispatchGameAction({ type: 'UNO_START' });
+                }}
+                className="retro-btn-amber flex items-center gap-1 px-2 py-0.5 font-pixel text-[9px] uppercase"
               >
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[13px] font-medium text-[#F4F4F5]">{p.name}</span>
-                    {isSafe && count === 1 && (
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#3D9970]" strokeWidth={1.75} />
-                    )}
-                  </div>
-                  <span className="font-mono text-[11px] text-[#71717A]">
-                    {count} card{count === 1 ? '' : 's'}
-                  </span>
-                </div>
-                {/* Fanned face-down card backs */}
-                <div className="flex -space-x-2">
-                  {Array.from({ length: Math.min(4, count) }, (_, idx) => (
-                    <div
-                      key={idx}
-                      style={{ transform: `rotate(${(idx - 1.5) * 6}deg)` }}
-                      className="h-7 w-5 rounded border border-white/[0.12] bg-[#24262B]"
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+                {uno.phase === 'gameover' ? (
+                  <RotateCcw className="h-2.5 w-2.5" />
+                ) : (
+                  <Play className="h-2.5 w-2.5 fill-current" />
+                )}
+                {uno.phase === 'gameover' ? 'REMATCH' : 'DEAL DECK'}
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Center Draw Pile + Fanned Discard Pile + Direction */}
-        {uno.phase === 'playing' && (
-          <div className="relative my-2 flex items-center justify-center gap-4 sm:my-3 sm:gap-8">
-            {/* Stacked Draw Deck */}
-            <button
-              type="button"
-              disabled={!isMyTurn}
-              onClick={() => {
-                audioEngine.playCardSnap();
-                sync.dispatchGameAction({ type: 'UNO_DRAW', playerId: sync.selfId });
-              }}
-              style={{
-                boxShadow:
-                  '2px 2px 0 #24262B, 4px 4px 0 #131416, 0 10px 20px rgba(0,0,0,0.45)',
-              }}
-              className={`relative flex h-[78px] w-[54px] flex-col items-center justify-center overflow-hidden rounded-[8px] border-[2.5px] border-[#ECEAE4] bg-[#24262B] text-[11px] font-semibold text-[#F4F4F5] transition sm:h-[98px] sm:w-[68px] sm:rounded-[9px] sm:border-[3px] sm:text-xs md:h-[112px] md:w-[78px] md:rounded-[10px] ${
-                isMyTurn
-                  ? 'cursor-pointer hover:-translate-y-1'
-                  : 'cursor-not-allowed opacity-60'
-              }`}
-            >
-              <div className="pointer-events-none absolute inset-1.5 rounded-[5px] border border-white/[0.12]" />
-              <span className="relative z-10 tracking-wide">
-                {uno.drawStack > 0 ? `+${uno.drawStack}` : 'Draw'}
+        <div className="p-2.5 sm:p-3">
+          {/* Backlit LCD Turn Status Strip */}
+          {uno.phase === 'playing' && (
+            <div className="retro-lcd mb-2.5 flex items-center justify-between px-2.5 py-1 text-[11px]">
+              <span className="truncate font-pixel text-[10px] uppercase">
+                ► {activePlayer?.isBot ? 'CPU: ' : ''}
+                {(activePlayer?.name ?? '...').toUpperCase()} —{' '}
+                {isMyTurn ? 'PLAY OR DRAW' : activePlayer?.isBot ? 'THINKING...' : 'WAIT'}
               </span>
-              <span className="relative z-10 mt-1 font-mono text-[11px] text-[#71717A]">
-                {uno.deck.length}
+              <span className="font-pixel text-[9px] uppercase">
+                CLR:{' '}
+                <span style={{ color: COLOR_HEX[uno.activeColor] }}>
+                  {uno.activeColor}
+                </span>
               </span>
-            </button>
+            </div>
+          )}
 
-            {/* Active Color Ring & Discard Stack */}
-            <div
-              className="relative flex items-center justify-center rounded-2xl p-3.5 transition-all"
-              style={{
-                border: `2px solid ${COLOR_HEX[uno.activeColor]}`,
-                backgroundColor: 'rgba(19, 20, 22, 0.45)',
-              }}
-            >
-              {uno.discardPile.slice(-6, -1).map((c, i) => {
-                const angles = [-12, 10, -6, 13, -4];
+          {/* Recessed Table Surface */}
+          <div className="retro-well relative flex min-h-[175px] flex-col items-center justify-between p-3 sm:min-h-[225px] sm:p-4">
+            {/* Opponents Row */}
+            <div className="flex w-full flex-wrap items-center justify-center gap-2">
+              {sync.playerList.map((p) => {
+                const count = (uno.hands[p.id] ?? []).length;
+                const isTurn = uno.phase === 'playing' && activePlayer?.id === p.id;
+                const isSafe = uno.unoSafe[p.id];
                 return (
                   <div
-                    key={c.id}
-                    style={{
-                      transform: `rotate(${angles[i % angles.length]}deg)`,
-                    }}
-                    className="pointer-events-none absolute opacity-70"
+                    key={p.id}
+                    className={`flex items-center gap-2.5 px-2.5 py-1.5 ${
+                      isTurn ? 'retro-lcd' : 'retro-panel'
+                    }`}
                   >
-                    <EditorialCard card={c} playable={false} dimmed={false} />
+                    <div>
+                      <div className="flex items-center gap-1">
+                        <span className="text-xs font-semibold">{p.name}</span>
+                        {isSafe && count === 1 && (
+                          <ShieldCheck className="h-3.5 w-3.5 text-[#8CE070]" />
+                        )}
+                      </div>
+                      <span className="font-mono text-[10px] opacity-80">
+                        {count} CARD{count === 1 ? '' : 'S'}
+                      </span>
+                    </div>
+                    <div className="flex -space-x-2">
+                      {Array.from({ length: Math.min(4, count) }, (_, idx) => (
+                        <div
+                          key={idx}
+                          style={{ transform: `rotate(${(idx - 1.5) * 6}deg)` }}
+                          className="h-6 w-4 border border-[#101216] bg-[#2E323B]"
+                        />
+                      ))}
+                    </div>
                   </div>
                 );
               })}
-              {topDiscard && (
-                <div className="relative z-10">
-                  <EditorialCard card={topDiscard} playable={false} dimmed={false} />
-                </div>
-              )}
+            </div>
 
-              {/* 4-Quadrant Wild Color Picker */}
-              {pendingWildCard && (
-                <div className="absolute inset-0 z-30 grid grid-cols-2 grid-rows-2 gap-1.5 rounded-2xl bg-[#131416]/90 p-2 backdrop-blur-sm">
-                  {ACTIVE_COLORS.map((col) => (
+            {/* Center Draw Pile + Discard Pile + Direction */}
+            {uno.phase === 'playing' && (
+              <div className="relative my-2 flex items-center justify-center gap-4 sm:my-3 sm:gap-8">
+                {/* Chunky Draw Deck */}
+                <button
+                  type="button"
+                  disabled={!isMyTurn}
+                  onClick={() => {
+                    audioEngine.playCardSnap();
+                    sync.dispatchGameAction({ type: 'UNO_DRAW', playerId: sync.selfId });
+                  }}
+                  style={{
+                    boxShadow: '2px 2px 0 #101216, 4px 4px 0 #2E323B, 5px 5px 0 #101216',
+                  }}
+                  className={`relative flex h-[78px] w-[54px] flex-col items-center justify-center overflow-hidden rounded-[3px] border-2 border-[#ECE8DD] bg-[#262930] font-pixel text-[10px] text-[#ECE8DD] sm:h-[98px] sm:w-[68px] md:h-[112px] md:w-[78px] ${
+                    isMyTurn
+                      ? 'cursor-pointer hover:-translate-y-0.5'
+                      : 'cursor-not-allowed opacity-60'
+                  }`}
+                >
+                  <div className="pointer-events-none absolute inset-1 border border-[#525866]" />
+                  <span className="relative z-10">
+                    {uno.drawStack > 0 ? `+${uno.drawStack}` : 'DRAW'}
+                  </span>
+                  <span className="relative z-10 mt-1 font-mono text-[10px] text-[#E5A93B]">
+                    {uno.deck.length}
+                  </span>
+                </button>
+
+                {/* Active Color Frame & Discard Stack */}
+                <div
+                  className="relative flex items-center justify-center rounded-[3px] bg-[#181A1F] p-3"
+                  style={{
+                    border: `2px solid ${COLOR_HEX[uno.activeColor]}`,
+                  }}
+                >
+                  {uno.discardPile.slice(-6, -1).map((c, i) => {
+                    const angles = [-12, 10, -6, 13, -4];
+                    return (
+                      <div
+                        key={c.id}
+                        style={{
+                          transform: `rotate(${angles[i % angles.length]}deg)`,
+                        }}
+                        className="pointer-events-none absolute opacity-70"
+                      >
+                        <EditorialCard card={c} playable={false} dimmed={false} />
+                      </div>
+                    );
+                  })}
+                  {topDiscard && (
+                    <div className="relative z-10">
+                      <EditorialCard card={topDiscard} playable={false} dimmed={false} />
+                    </div>
+                  )}
+
+                  {/* 4-Quadrant Wild Color Picker */}
+                  {pendingWildCard && (
+                    <div className="retro-panel absolute inset-0 z-30 grid grid-cols-2 grid-rows-2 gap-1.5 p-2">
+                      {ACTIVE_COLORS.map((col) => (
+                        <button
+                          key={col}
+                          onClick={() => {
+                            const c = pendingWildCard;
+                            setPendingWildCard(null);
+                            audioEngine.playCardSnap();
+                            sync.dispatchGameAction({
+                              type: 'UNO_PLAY_CARD',
+                              playerId: sync.selfId,
+                              cardId: c.id,
+                              chosenColor: col,
+                            });
+                          }}
+                          style={{ backgroundColor: COLOR_HEX[col] }}
+                          className="border-2 border-[#101216] font-pixel text-[9px] uppercase text-[#ECE8DD]"
+                        >
+                          {col}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Direction Indicator */}
+                <div className="flex flex-col items-center gap-1 text-[#9DA5B4]">
+                  {uno.direction === 1 ? (
+                    <RotateCw className="h-5 w-5 text-[#E5A93B]" />
+                  ) : (
+                    <RotateCcw className="h-5 w-5 text-[#E5A93B]" />
+                  )}
+                  <span className="font-pixel text-[9px] uppercase">
+                    {uno.direction === 1 ? 'CW' : 'CCW'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Swap Hands Opponent Picker */}
+            {pendingSwapCard && (
+              <div className="retro-panel mb-2 flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="font-pixel text-[10px] uppercase text-[#E5A93B]">
+                  SWAP WITH:
+                </span>
+                {sync.playerList
+                  .filter((p) => p.id !== sync.selfId)
+                  .map((opp) => (
                     <button
-                      key={col}
+                      key={opp.id}
                       onClick={() => {
-                        const c = pendingWildCard;
-                        setPendingWildCard(null);
+                        const c = pendingSwapCard;
+                        setPendingSwapCard(null);
                         audioEngine.playCardSnap();
                         sync.dispatchGameAction({
                           type: 'UNO_PLAY_CARD',
                           playerId: sync.selfId,
                           cardId: c.id,
-                          chosenColor: col,
+                          swapTargetId: opp.id,
                         });
                       }}
-                      style={{ backgroundColor: COLOR_HEX[col] }}
-                      className="rounded-lg text-[11px] font-semibold capitalize text-[#ECEAE4] transition hover:opacity-90"
+                      className="retro-btn-amber px-2.5 py-1 font-pixel text-[9px] uppercase"
                     >
-                      {col}
+                      {opp.name} ({(uno.hands[opp.id] ?? []).length})
                     </button>
                   ))}
-                </div>
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Direction Indicator */}
-            <div className="flex flex-col items-center gap-1 text-[#71717A]">
-              {uno.direction === 1 ? (
-                <RotateCw className="h-5 w-5 text-[#A1A1AA]" strokeWidth={1.5} />
-              ) : (
-                <RotateCcw className="h-5 w-5 text-[#A1A1AA]" strokeWidth={1.5} />
-              )}
-              <span className="text-[11px] font-medium">
-                {uno.direction === 1 ? 'Clockwise' : 'Counter'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Swap Hands Opponent Picker */}
-        {pendingSwapCard && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-[#131416] px-4 py-2.5">
-            <span className="text-[12px] font-medium text-[#A1A1AA]">
-              Swap hands with:
-            </span>
-            {sync.playerList
-              .filter((p) => p.id !== sync.selfId)
-              .map((opp) => (
+            {/* UNO Callout / Catch Buttons */}
+            <div className="flex items-center gap-3">
+              {showUnoCall && (
                 <button
-                  key={opp.id}
                   onClick={() => {
-                    const c = pendingSwapCard;
-                    setPendingSwapCard(null);
-                    audioEngine.playCardSnap();
+                    audioEngine.playCombo();
+                    sync.dispatchGameAction({ type: 'UNO_CALL', playerId: sync.selfId });
+                  }}
+                  className="retro-btn-amber px-4 py-1.5 font-pixel text-[10px] uppercase"
+                >
+                  CALL UNO!
+                </button>
+              )}
+              {showCatchBtn && (
+                <button
+                  onClick={() => {
+                    audioEngine.playSmash(0.6);
                     sync.dispatchGameAction({
-                      type: 'UNO_PLAY_CARD',
-                      playerId: sync.selfId,
-                      cardId: c.id,
-                      swapTargetId: opp.id,
+                      type: 'UNO_CATCH',
+                      catcherId: sync.selfId,
+                      targetId: uno.unoVulnerableId!,
                     });
                   }}
-                  className="rounded-lg bg-[#F4F4F5] px-3 py-1 text-[12px] font-medium text-[#131416] hover:bg-white"
+                  className="retro-btn flex items-center gap-1.5 bg-[#C93B3B] px-3 py-1.5 font-pixel text-[10px] uppercase text-[#ECE8DD]"
                 >
-                  {opp.name} ({(uno.hands[opp.id] ?? []).length})
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  CATCH {sync.roomState.players[uno.unoVulnerableId!]?.name}
                 </button>
-              ))}
+              )}
+            </div>
+
+            {uno.phase === 'gameover' && (
+              <div className="my-4 flex flex-col items-center text-center">
+                <Trophy className="h-8 w-8 text-[#E5A93B]" />
+                <h3 className="mt-2 font-pixel text-sm uppercase text-[#8CE070]">
+                  {sync.roomState.players[uno.winnerId ?? '']?.name ?? 'Winner'} WINS UNO
+                </h3>
+                <p className="mt-1 font-mono text-xs text-[#E5A93B]">+200 PTS</p>
+              </div>
+            )}
+
+            <div className="mt-2 font-mono text-[11px] text-[#8CE070]">
+              &gt; {uno.log[uno.log.length - 1]}
+            </div>
           </div>
-        )}
-
-        {/* UNO Callout / Catch Buttons */}
-        <div className="flex items-center gap-3">
-          {showUnoCall && (
-            <button
-              onClick={() => {
-                audioEngine.playCombo();
-                sync.dispatchGameAction({ type: 'UNO_CALL', playerId: sync.selfId });
-              }}
-              className="rounded-lg bg-[#3D9970] px-4 py-2 text-[13px] font-medium text-[#ECEAE4] transition hover:opacity-90"
-            >
-              Call UNO
-            </button>
-          )}
-          {showCatchBtn && (
-            <button
-              onClick={() => {
-                audioEngine.playSmash(0.6);
-                sync.dispatchGameAction({
-                  type: 'UNO_CATCH',
-                  catcherId: sync.selfId,
-                  targetId: uno.unoVulnerableId!,
-                });
-              }}
-              className="flex items-center gap-1.5 rounded-lg bg-[#D9534F] px-4 py-2 text-[13px] font-medium text-[#ECEAE4] transition hover:opacity-90"
-            >
-              <AlertCircle className="h-4 w-4" strokeWidth={1.75} />
-              Catch {sync.roomState.players[uno.unoVulnerableId!]?.name}
-            </button>
-          )}
-        </div>
-
-        {/* Game Over Overlay */}
-        {uno.phase === 'gameover' && (
-          <div className="my-6 flex flex-col items-center text-center">
-            <Trophy className="h-9 w-9 text-[#D49A3A]" strokeWidth={1.5} />
-            <h3 className="mt-2 text-xl font-semibold text-[#F4F4F5]">
-              {sync.roomState.players[uno.winnerId ?? '']?.name ?? 'Winner'} wins UNO
-            </h3>
-            <p className="mt-1 text-[12px] text-[#3D9970]">+200 pts awarded</p>
-          </div>
-        )}
-
-        {/* Latest Log Line */}
-        <div className="mt-2 text-[12px] text-[#71717A]">
-          {uno.log[uno.log.length - 1]}
         </div>
       </div>
 
-      {/* Local Player's Overlapping Curved Card Fan */}
+      {/* Local Player's Chunky Fanned Deck */}
       {uno.phase === 'playing' && (
-        <div className="w-full min-w-0 rounded-xl border border-white/[0.06] bg-[#1B1C20] p-3 sm:p-3.5">
-          <div className="mb-1.5 flex items-center justify-between sm:mb-2">
-            <span className="text-[13px] font-medium text-[#A1A1AA]">
-              Your hand (<span className="font-mono">{myHand.length}</span>)
+        <div className="retro-panel w-full min-w-0 overflow-hidden">
+          <div className="retro-titlebar flex h-6 items-center justify-between px-2.5">
+            <span className="font-pixel text-[10px] uppercase text-[#E6E8EC]">
+              PLAYER_HAND ({myHand.length})
             </span>
-            <span className={`text-[12px] ${isMyTurn ? 'font-medium text-[#F4F4F5]' : 'text-[#71717A]'}`}>
-              {isMyTurn ? 'Your turn' : `Waiting for ${activePlayer?.name ?? '...'}`}
+            <span className="font-pixel text-[9px] uppercase text-[#E5A93B]">
+              {isMyTurn ? 'YOUR TURN' : `WAIT: ${activePlayer?.name ?? '...'}`}
             </span>
           </div>
-          <div className="flex w-full max-w-full items-end justify-center overflow-x-auto px-2 pb-1 pt-5 sm:px-4 sm:pb-1.5 sm:pt-6">
+          <div className="flex w-full max-w-full items-end justify-center overflow-x-auto px-2 pb-2.5 pt-5 sm:px-4 sm:pb-3 sm:pt-6">
             {myHand.map((card, idx) => {
               const playable =
                 isMyTurn && canPlayCard(card, topDiscard, uno.activeColor, uno.drawStack);
               const mid = (myHand.length - 1) / 2;
-              const offset = mid > 0 ? (idx - mid) / mid : 0; // -1 .. +1
+              const offset = mid > 0 ? (idx - mid) / mid : 0;
               const fanAngle = offset * Math.min(6.5, myHand.length * 0.9);
               const fanLift = Math.abs(offset) * 7;
               const overlapMargin =

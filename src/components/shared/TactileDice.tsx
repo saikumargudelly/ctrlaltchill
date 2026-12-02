@@ -67,16 +67,18 @@ function DiceFace({ face, transform }: { face: number; transform: string }) {
         transform,
         backfaceVisibility: 'hidden',
       }}
-      className="absolute inset-0 flex items-center justify-center rounded-[11px] border border-white/10 bg-[#24262B] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+      className="absolute inset-0 flex items-center justify-center rounded-[3px] border-b-2 border-l-2 border-r-2 border-t-2 border-b-[#111317] border-l-[#525866] border-r-[#111317] border-t-[#525866] bg-[#2E323B]"
     >
       <svg viewBox="0 0 100 100" className="h-full w-full p-1">
         {pips.map(([cx, cy], idx) => (
-          <circle
+          <rect
             key={idx}
-            cx={cx}
-            cy={cy}
-            r="8.5"
-            fill={isSix ? '#D49A3A' : '#F4F4F5'}
+            x={cx - 8}
+            y={cy - 8}
+            width="16"
+            height="16"
+            rx="2"
+            fill={isSix ? '#E5A93B' : '#ECE8DD'}
           />
         ))}
       </svg>
@@ -108,10 +110,10 @@ export function TactileDice({
         y: spins + 540 + Math.random() * 180,
         z: (Math.random() - 0.5) * 90,
       });
-      setBounceY(-12);
-      const b1 = setTimeout(() => setBounceY(0), 340);
-      const b2 = setTimeout(() => setBounceY(-4), 490);
-      const b3 = setTimeout(() => setBounceY(0), 650);
+      setBounceY(-10);
+      const b1 = setTimeout(() => setBounceY(0), 220);
+      const b2 = setTimeout(() => setBounceY(-4), 400);
+      const b3 = setTimeout(() => setBounceY(0), 560);
       return () => {
         clearTimeout(b1);
         clearTimeout(b2);
@@ -141,100 +143,96 @@ export function TactileDice({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-white/[0.06] bg-[#1B1C20] p-2.5 sm:gap-3 sm:p-3.5 lg:gap-4 lg:p-4">
-      <div className="hidden items-center justify-between border-b border-white/[0.06] pb-3 lg:flex">
-        <div>
-          <span className="text-xs text-zinc-400">Active turn</span>
-          <p className="text-sm font-semibold text-[#F4F4F5]">{turnPlayerName}</p>
-        </div>
-        {bonusActive && (
-          <span className="rounded-md bg-[#24262B] px-2 py-0.5 text-xs font-medium text-[#D49A3A]">
-            Bonus roll
-          </span>
+    <div className="retro-panel overflow-hidden">
+      {/* Classic 24px Title Bar */}
+      <div className="retro-titlebar flex h-6 items-center justify-between px-2.5">
+        <span className="font-pixel text-[10px] uppercase tracking-wider text-[#E6E8EC]">
+          DICE_UNIT
+        </span>
+        {bonusActive ? (
+          <span className="font-pixel text-[9px] text-[#E5A93B]">★ BONUS</span>
+        ) : (
+          <span className="font-mono text-[10px] text-[#9BB7D4]">{turnPlayerName}</span>
         )}
       </div>
 
-      {/* Matte Tray + 3D CSS Cube */}
-      <div className="flex items-center gap-3 sm:gap-4">
-        <div
-          onPointerDown={handlePointerDown}
-          onPointerUp={handlePointerUp}
-          style={{ perspective: '600px' }}
-          className={`relative flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-white/[0.06] bg-[#131416] sm:h-20 sm:w-20 lg:h-24 lg:w-24 ${
-            canRoll && !rolling
-              ? 'cursor-grab active:cursor-grabbing'
-              : 'cursor-not-allowed opacity-75'
-          }`}
-          title={canRoll ? 'Click or flick to roll dice' : undefined}
-        >
+      <div className="flex flex-col gap-2.5 p-2.5 sm:gap-3 sm:p-3">
+        {/* Recessed Dice-Box Well + Mechanical Push-Button */}
+        <div className="flex items-center gap-3">
           <div
-            style={{
-              transform: `scale(${bounceY < 0 ? 0.78 : 1.04})`,
-              transition: 'transform 220ms ease-out',
-            }}
-            className="absolute bottom-2 h-2 w-10 rounded-full bg-black/45 blur-[4px] lg:bottom-2.5 lg:h-2.5 lg:w-12"
-          />
-
-          <div className="scale-[0.72] sm:scale-[0.85] lg:scale-100">
+            onPointerDown={handlePointerDown}
+            onPointerUp={handlePointerUp}
+            style={{ perspective: '600px' }}
+            className={`retro-well relative flex h-16 w-16 shrink-0 items-center justify-center sm:h-20 sm:w-20 lg:h-24 lg:w-24 ${
+              canRoll && !rolling
+                ? 'cursor-grab active:cursor-grabbing'
+                : 'cursor-not-allowed opacity-80'
+            }`}
+            title={canRoll ? 'Click or flick to roll dice' : undefined}
+          >
             <div
               style={{
-                width: '52px',
-                height: '52px',
-                transformStyle: 'preserve-3d',
-                transform: `translateY(${bounceY}px) rotateX(${rot.x}deg) rotateY(${rot.y}deg) rotateZ(${rot.z}deg)`,
-                transition: 'transform 700ms cubic-bezier(0.22, 1.35, 0.36, 1)',
+                transform: `scale(${bounceY < 0 ? 0.78 : 1.04})`,
+                transition: 'transform 160ms steps(4, end)',
               }}
-              className="relative"
+              className="absolute bottom-2 h-2 w-10 bg-black/55 lg:bottom-2.5 lg:h-2.5 lg:w-12"
+            />
+
+            <div className="scale-[0.72] sm:scale-[0.85] lg:scale-100">
+              <div
+                style={{
+                  width: '52px',
+                  height: '52px',
+                  transformStyle: 'preserve-3d',
+                  transform: `translateY(${bounceY}px) rotateX(${rot.x}deg) rotateY(${rot.y}deg) rotateZ(${rot.z}deg)`,
+                  transition: 'transform 620ms cubic-bezier(0.22, 1.25, 0.36, 1)',
+                }}
+                className="relative"
+              >
+                <DiceFace face={1} transform="translateZ(26px)" />
+                <DiceFace face={6} transform="rotateY(180deg) translateZ(26px)" />
+                <DiceFace face={3} transform="rotateY(90deg) translateZ(26px)" />
+                <DiceFace face={4} transform="rotateY(-90deg) translateZ(26px)" />
+                <DiceFace face={2} transform="rotateX(90deg) translateZ(26px)" />
+                <DiceFace face={5} transform="rotateX(-90deg) translateZ(26px)" />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-1 flex-col gap-2">
+            <button
+              type="button"
+              disabled={!canRoll || rolling}
+              onClick={onRoll}
+              className={`flex min-h-[42px] w-full items-center justify-center gap-2 px-3 py-2 font-pixel text-[11px] uppercase tracking-wide transition sm:min-h-[44px] ${
+                canRoll && !rolling
+                  ? 'retro-btn-amber cursor-pointer font-bold'
+                  : 'retro-btn cursor-not-allowed text-[#7A808E] opacity-75'
+              }`}
             >
-              <DiceFace face={1} transform="translateZ(26px)" />
-              <DiceFace face={6} transform="rotateY(180deg) translateZ(26px)" />
-              <DiceFace face={3} transform="rotateY(90deg) translateZ(26px)" />
-              <DiceFace face={4} transform="rotateY(-90deg) translateZ(26px)" />
-              <DiceFace face={2} transform="rotateX(90deg) translateZ(26px)" />
-              <DiceFace face={5} transform="rotateX(-90deg) translateZ(26px)" />
+              <Dices className="h-4 w-4 shrink-0" />
+              <span>{rolling ? 'ROLLING...' : canRoll ? 'ROLL DICE' : 'WAIT TURN'}</span>
+            </button>
+
+            <div className="retro-lcd flex items-center justify-between px-2 py-1 text-[11px]">
+              <span className="font-pixel text-[9px] uppercase">VAL:</span>
+              <span className="font-pixel text-[11px] font-bold">{value || '-'}</span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            disabled={!canRoll || rolling}
-            onClick={onRoll}
-            className={`flex min-h-[42px] w-full touch-manipulation items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:min-h-[44px] sm:py-2.5 ${
-              canRoll && !rolling
-                ? 'bg-[#F4F4F5] text-[#131416] hover:bg-white'
-                : 'bg-[#24262B] text-zinc-500'
-            }`}
-          >
-            <Dices className="h-4 w-4 stroke-[1.5]" />
-            <span>{rolling ? 'Rolling...' : canRoll ? 'Roll dice' : 'Wait turn'}</span>
-          </button>
-          <div className="flex items-center justify-between text-xs text-zinc-400 lg:justify-center">
-            <span>
-              Last roll: <span className="font-mono text-zinc-200">{value || '-'}</span>
-            </span>
-            {bonusActive && (
-              <span className="rounded bg-[#24262B] px-1.5 py-0.5 text-[10px] font-medium text-[#D49A3A] lg:hidden">
-                Bonus roll
-              </span>
-            )}
+        {/* Recessed CRT Activity Log */}
+        <div className="retro-well p-2">
+          <p className="truncate text-[11px] text-[#8CE070] lg:hidden">
+            &gt; {actionLog[actionLog.length - 1] ?? 'Ready to roll'}
+          </p>
+          <div className="hidden max-h-24 space-y-1 overflow-y-auto pr-1 lg:block">
+            {actionLog.slice(-6).reverse().map((entry, idx) => (
+              <p key={idx} className="text-[11px] leading-snug text-[#9DA5B4]">
+                &gt; {entry}
+              </p>
+            ))}
           </div>
-        </div>
-      </div>
-
-      {/* Recent Activity (compact 1-line on mobile/tablet, full 6-line on desktop) */}
-      <div className="space-y-1 border-t border-white/[0.06] pt-2.5 lg:space-y-1.5 lg:pt-3">
-        <span className="hidden text-xs font-medium text-zinc-400 lg:block">Recent activity</span>
-        <p className="truncate text-[11px] text-zinc-400 lg:hidden">
-          {actionLog[actionLog.length - 1] ?? 'Ready to roll'}
-        </p>
-        <div className="hidden max-h-24 space-y-1 overflow-y-auto pr-1 lg:block">
-          {actionLog.slice(-6).reverse().map((entry, idx) => (
-            <p key={idx} className="text-xs leading-relaxed text-zinc-400">
-              {entry}
-            </p>
-          ))}
         </div>
       </div>
     </div>

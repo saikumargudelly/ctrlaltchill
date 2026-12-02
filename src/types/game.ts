@@ -1,4 +1,4 @@
-export type ActiveGame = 'snakes' | 'ludo' | 'uno';
+export type ActiveGame = 'snakes' | 'ludo' | 'uno' | 'dots' | 'connect4';
 
 export type AvatarId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -119,6 +119,41 @@ export interface UnoState {
   log: string[];
 }
 
+// --- GAME 4: DOTS & BOXES ---
+export interface DotsBoxesState {
+  gridSize: 6 | 8 | 10; // 6x6 (25 boxes), 8x8 (49 boxes), or 10x10 (81 boxes)
+  hEdges: Record<string, string>; // "r-c" -> playerId
+  vEdges: Record<string, string>; // "r-c" -> playerId
+  boxes: Record<string, string>; // "r-c" -> playerId
+  turnIndex: number;
+  lastEdge?: { kind: 'h' | 'v'; r: number; c: number; playerId: string };
+  winnerId?: string;
+  log: string[];
+}
+
+// --- GAME 5: CONNECT 4 SPRINT ---
+export type ConnectFourComplexity = 'casual' | 'tactical' | 'master';
+
+export interface ConnectFourPlayerProgress {
+  board: number[][]; // rows x cols: 0 = empty, 1 = racer disc, 2 = board defender disc
+  streak: number; // longest 1..4
+  moves: number;
+  lastMove?: [number, number];
+}
+
+export interface ConnectFourState {
+  phase: 'playing' | 'gameover';
+  seed: number;
+  round: number;
+  complexity: ConnectFourComplexity;
+  rows: 6 | 7;
+  cols: 7 | 8 | 9;
+  progress: Record<string, ConnectFourPlayerProgress>;
+  winnerId?: string;
+  winningCells?: [number, number][];
+  log: string[];
+}
+
 export interface RoomState {
   activeGame: ActiveGame;
   hostId: string;
@@ -126,6 +161,8 @@ export interface RoomState {
   snakes: SnakesState;
   ludo: LudoState;
   uno: UnoState;
+  dots: DotsBoxesState;
+  connect4: ConnectFourState;
 }
 
 export type PresencePayload = {
@@ -151,4 +188,26 @@ export type GameActionPayload =
   | { type: 'UNO_DRAW'; playerId: string }
   | { type: 'UNO_CALL'; playerId: string }
   | { type: 'UNO_CATCH'; catcherId: string; targetId: string }
-  | { type: 'UNO_SYNC'; uno: UnoState; players?: Record<string, Player> };
+  | { type: 'UNO_SYNC'; uno: UnoState; players?: Record<string, Player> }
+  // Dots & Boxes
+  | { type: 'DOTS_EDGE'; playerId: string; kind: 'h' | 'v'; r: number; c: number }
+  | { type: 'DOTS_RESET'; gridSize?: 6 | 8 | 10 }
+  | { type: 'DOTS_SYNC'; dots: DotsBoxesState; players?: Record<string, Player> }
+  // Connect 4 Sprint
+  | {
+      type: 'C4_PROGRESS';
+      playerId: string;
+      round: number;
+      board: number[][];
+      streak: number;
+      moves: number;
+      lastMove?: [number, number];
+      winningCells?: [number, number][];
+    }
+  | {
+      type: 'C4_NEXT_ROUND';
+      complexity?: ConnectFourComplexity;
+      rows?: 6 | 7;
+      cols?: 7 | 8 | 9;
+    }
+  | { type: 'C4_SYNC'; connect4: ConnectFourState; players?: Record<string, Player> };

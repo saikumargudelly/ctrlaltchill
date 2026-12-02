@@ -1,22 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --background: #131416;
-  --foreground: #f4f4f5;
+  --background: #181a1f;
+  --foreground: #e6e8ec;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-mono-retro), ui-monospace, monospace;
+  --font-mono: var(--font-mono-retro), ui-monospace, monospace;
+  --font-pixel: var(--font-pixel), monospace;
 }
 
 html,
 body {
-  background: #131416;
-  color: #f4f4f5;
-  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #181a1f;
+  background-image: radial-gradient(#262932 1px, transparent 0);
+  background-size: 16px 16px;
+  color: #e6e8ec;
+  font-family: var(--font-mono-retro), ui-monospace, monospace;
   overflow-x: hidden;
   max-width: 100%;
 }
@@ -24,6 +27,91 @@ body {
 button,
 [role="button"] {
   touch-action: manipulation;
+}
+
+.font-pixel {
+  font-family: var(--font-pixel), monospace;
+}
+
+/* Authentic 1998-2002 Chiseled Hardware Surfaces */
+.retro-panel {
+  background-color: #262930;
+  border-top: 2px solid #3e434f;
+  border-left: 2px solid #3e434f;
+  border-bottom: 2px solid #101216;
+  border-right: 2px solid #101216;
+  border-radius: 2px;
+}
+
+.retro-well {
+  background-color: #121513;
+  border-top: 2px solid #0a0c0b;
+  border-left: 2px solid #0a0c0b;
+  border-bottom: 2px solid #343942;
+  border-right: 2px solid #343942;
+  border-radius: 2px;
+}
+
+.retro-lcd {
+  background-color: #1b261e;
+  color: #8ce070;
+  border-top: 2px solid #0a0f0b;
+  border-left: 2px solid #0a0f0b;
+  border-bottom: 2px solid #354739;
+  border-right: 2px solid #354739;
+  border-radius: 2px;
+}
+
+.retro-titlebar {
+  background: linear-gradient(90deg, #1e3a5f 0%, #2b547e 100%);
+  border-bottom: 2px solid #101216;
+}
+
+.retro-btn {
+  background-color: #2e323b;
+  color: #e6e8ec;
+  border-top: 2px solid #525866;
+  border-left: 2px solid #525866;
+  border-bottom: 2px solid #111317;
+  border-right: 2px solid #111317;
+  border-radius: 2px;
+}
+
+.retro-btn:hover:not(:disabled) {
+  background-color: #363b46;
+}
+
+.retro-btn:active:not(:disabled),
+.retro-btn-active {
+  background-color: #1e2127;
+  border-top: 2px solid #111317;
+  border-left: 2px solid #111317;
+  border-bottom: 2px solid #525866;
+  border-right: 2px solid #525866;
+  transform: translateY(1px);
+}
+
+.retro-btn-amber {
+  background-color: #e5a93b;
+  color: #14120e;
+  border-top: 2px solid #f5cb73;
+  border-left: 2px solid #f5cb73;
+  border-bottom: 2px solid #8a6118;
+  border-right: 2px solid #8a6118;
+  border-radius: 2px;
+}
+
+.retro-btn-amber:hover:not(:disabled) {
+  background-color: #edb449;
+}
+
+.retro-btn-amber:active:not(:disabled) {
+  background-color: #cc922a;
+  border-top: 2px solid #8a6118;
+  border-left: 2px solid #8a6118;
+  border-bottom: 2px solid #f5cb73;
+  border-right: 2px solid #f5cb73;
+  transform: translateY(1px);
 }
 
 @keyframes float-up {

@@ -1,21 +1,23 @@
 import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { IBM_Plex_Mono, Silkscreen } from 'next/font/google';
 import './globals.css';
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
+const silkscreen = Silkscreen({
+  weight: ['400', '700'],
+  variable: '--font-pixel',
   subsets: ['latin'],
 });
 
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
+const ibmPlexMono = IBM_Plex_Mono({
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-mono-retro',
   subsets: ['latin'],
 });
 
 export const metadata: Metadata = {
-  title: 'UNWIND ARCADE — Zero-Signup P2P Hangout',
+  title: 'UNWIND // 98 — P2P Tabletop Suite',
   description:
-    '2–5 player serverless multiplayer hangout arcade: Smash Room, Excuses & Alibis, and Cozy Tapri.',
+    '2–5 player serverless P2P tabletop suite: Snakes & Ladders, Ludo, UNO, Dots & Boxes, and Connect 4.',
 };
 
 export default function RootLayout({
@@ -25,7 +27,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+      <body className={`${silkscreen.variable} ${ibmPlexMono.variable} antialiased`}>
         {children}
       </body>
     </html>
