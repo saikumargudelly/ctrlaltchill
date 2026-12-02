@@ -6,7 +6,6 @@ import type { RoomSyncContext } from '@/hooks/useRoomSync';
 import { createInitialConnectFourState } from '@/hooks/useRoomSync';
 import type {
   ConnectFourComplexity,
-  ConnectFourPlayerProgress,
   ConnectFourState,
 } from '@/types/game';
 import { audioEngine } from '@/lib/audio';
@@ -28,17 +27,6 @@ const SIZE_PRESETS: { label: string; rows: 6 | 7; cols: 7 | 8 | 9 }[] = [
   { label: '8×7', rows: 7, cols: 8 },
   { label: '9×7', rows: 7, cols: 9 },
 ];
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function cloneBoard(b: number[][]): number[][] {
   return b.map((row) => [...row]);
@@ -78,36 +66,6 @@ function findFourInRow(board: number[][], piece: number): [number, number][] | n
     }
   }
   return null;
-}
-
-function computeLongestStreak(board: number[][], piece: number): number {
-  const rows = board.length;
-  const cols = board[0]?.length ?? 0;
-  const dirs: [number, number][] = [
-    [0, 1],
-    [1, 0],
-    [1, 1],
-    [1, -1],
-  ];
-  let best = 0;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (board[r][c] !== piece) continue;
-      for (const [dr, dc] of dirs) {
-        let len = 1;
-        for (let k = 1; k < 4; k++) {
-          const nr = r + dr * k;
-          const nc = c + dc * k;
-          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || board[nr][nc] !== piece) {
-            break;
-          }
-          len++;
-        }
-        if (len > best) best = len;
-      }
-    }
-  }
-  return Math.min(4, best);
 }
 
 /** Count how many columns give `piece` an immediate 4-in-a-row win. */
@@ -288,29 +246,6 @@ function chooseBestColumn(
   return minimax(cloneBoard(board), depth, -Infinity, Infinity, true, piece).col;
 }
 
-/** Canonical seeded partial challenge shared by all racers. */
-function createSeededBoard(seed: number, rows: number, cols: number): number[][] {
-  const rng = mulberry32(seed);
-  const board = Array.from({ length: rows }, () => Array(cols).fill(0));
-  const pairs = 3;
-
-  for (let i = 0; i < pairs * 2; i++) {
-    const piece = i % 2 === 0 ? 1 : 2;
-    for (let tries = 0; tries < 12; tries++) {
-      const col = Math.floor(rng() * cols);
-      const row = getDropRow(board, col);
-      if (row >= 2) {
-        board[row][col] = piece;
-        if (!findFourInRow(board, 1) && !findFourInRow(board, 2)) {
-          break;
-        }
-        board[row][col] = 0;
-      }
-    }
-  }
-  return board;
-}
-
 export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
   const c4 = sync.roomState.connect4;
   const stateRef = useRef(sync.roomState);
@@ -322,164 +257,111 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
   const cols = c4.cols ?? 7;
   const complexity: ConnectFourComplexity = c4.complexity ?? 'tactical';
   const manualSizeRef = useRef(false);
-
-  const baseBoard = useMemo(() => createSeededBoard(c4.seed, rows, cols), [c4.seed, rows, cols]);
-
-  const [localBoard, setLocalBoard] = useState<number[][]>(() => cloneBoard(baseBoard));
-  const [localMoves, setLocalMoves] = useState(0);
-  const [localLastMove, setLocalLastMove] = useState<[number, number] | undefined>(undefined);
-  const [localBusy, setLocalBusy] = useState(false);
   const [hoveredCol, setHoveredCol] = useState<number | null>(null);
 
-  // Reset local rack whenever round, seed, or dimensions change
+  const humanPlayers = useMemo(
+    () => sync.playerList.filter((p) => !p.isBot),
+    [sync.playerList]
+  );
+
+  // Only keep an AI bot opponent in solo play (1 human); remove all bots when 2+ humans are in the room
   useEffect(() => {
-    setLocalBoard(cloneBoard(baseBoard));
-    setLocalMoves(0);
-    setLocalLastMove(undefined);
-    setLocalBusy(false);
-  }, [c4.round, c4.seed, rows, cols, baseBoard]);
-
-  // Auto-scale rack size on fresh round when 3+ players are active (unless manually chosen)
-  useEffect(() => {
-    if (!sync.isHost || manualSizeRef.current || c4.phase !== 'playing') return;
-    if (Object.keys(c4.progress).length > 0) return;
-
-    const targetRows: 6 | 7 = sync.playerList.length >= 3 ? 7 : 6;
-    const targetCols: 7 | 8 | 9 =
-      sync.playerList.length >= 5 ? 9 : sync.playerList.length >= 3 ? 8 : 7;
-
-    if (rows !== targetRows || cols !== targetCols) {
-      sync.dispatchGameAction({
-        type: 'C4_SYNC',
-        connect4: createInitialConnectFourState(c4.round, complexity, targetRows, targetCols),
-      });
+    if (!sync.isHost) return;
+    if (humanPlayers.length >= 2) {
+      const bots = sync.playerList.filter((p) => p.isBot);
+      bots.forEach((b) => sync.removeBot(b.id));
+    } else if (humanPlayers.length === 1 && sync.playerList.length === 1) {
+      sync.addBot();
     }
-  }, [sync.isHost, sync.playerList.length, c4.phase, c4.progress, c4.round, complexity, rows, cols, sync]);
+  }, [sync.isHost, humanPlayers.length, sync.playerList, sync]);
 
-  const localWinningLine = useMemo(() => findFourInRow(localBoard, 1), [localBoard]);
-  const activeWinningLine =
-    c4.winningCells ?? (c4.winnerId === sync.selfId ? localWinningLine : null);
+  const participants = useMemo(
+    () => (humanPlayers.length >= 2 ? humanPlayers : sync.playerList),
+    [humanPlayers, sync.playerList]
+  );
 
-  // Solo possibility readout (when playing alone against the board)
-  const soloPossibilityLabel = useMemo(() => {
-    if (sync.playerList.length > 1 || c4.winnerId) return null;
-    const myWins = getImmediateWinningCols(cloneBoard(localBoard), 1);
-    if (myWins.length >= 2) return `Double fork ready`;
-    if (myWins.length === 1) return `Win open: Col ${myWins[0] + 1}`;
-    const oppWins = getImmediateWinningCols(cloneBoard(localBoard), 2);
-    if (oppWins.length > 0) return `Block Col ${oppWins[0] + 1}`;
-    return `${complexity[0].toUpperCase()}${complexity.slice(1)} AI`;
-  }, [sync.playerList.length, c4.winnerId, localBoard, complexity]);
+  const sharedBoard = useMemo(() => {
+    if (c4.board && c4.board.length === rows && c4.board[0]?.length === cols) {
+      return c4.board;
+    }
+    return Array.from({ length: rows }, () => Array(cols).fill(0));
+  }, [c4.board, rows, cols]);
 
-  // AI Bot Racers on Host: each bot drops a calculated disc every 1.1s on its own synchronized rack
+  const turnIndex = c4.turnIndex ?? 0;
+  const activePlayer =
+    participants.length > 0
+      ? participants[turnIndex % participants.length]
+      : undefined;
+  const isMyTurn =
+    c4.phase === 'playing' &&
+    !c4.winnerId &&
+    !c4.isDraw &&
+    Boolean(activePlayer && activePlayer.id === sync.selfId && !activePlayer.isBot);
+
+  const totalMoves = c4.moves ?? 0;
+  const activeWinningLine = c4.winningCells ?? null;
+
+  // Strict AI Bot Turn Execution: ONLY runs on Host when activePlayer.isBot === true
   useEffect(() => {
-    if (!sync.isHost || c4.phase !== 'playing') return;
+    if (!sync.isHost || c4.phase !== 'playing' || c4.winnerId || c4.isDraw) return;
+    if (!activePlayer || activePlayer.isBot !== true) return;
 
-    const interval = setInterval(() => {
+    const botId = activePlayer.id;
+    const botPiece = (turnIndex % Math.max(1, participants.length)) + 1;
+
+    const timer = setTimeout(() => {
       const curState = stateRef.current;
       const curC4 = curState.connect4;
-      if (curC4.phase !== 'playing' || curC4.winnerId) return;
-
-      const bots = Object.values(curState.players).filter((p) => p.isBot);
-      if (bots.length === 0) return;
-
-      const rCount = curC4.rows ?? 6;
-      const cCount = curC4.cols ?? 7;
-      const comp = curC4.complexity ?? 'tactical';
-      const nextProgress = { ...curC4.progress };
-      const seeded = createSeededBoard(curC4.seed, rCount, cCount);
-      let winnerId: string | undefined;
-      let winningCells: [number, number][] | undefined;
-
-      for (const bot of bots) {
-        if (winnerId) break;
-        const existing: ConnectFourPlayerProgress = nextProgress[bot.id] ?? {
-          board: cloneBoard(seeded),
-          streak: computeLongestStreak(seeded, 1),
-          moves: 0,
-        };
-        const board = cloneBoard(existing.board);
-        const col = chooseBestColumn(board, 1, comp);
-        if (col === -1) {
-          nextProgress[bot.id] = {
-            board: cloneBoard(seeded),
-            streak: computeLongestStreak(seeded, 1),
-            moves: existing.moves,
-          };
-          continue;
-        }
-        const row = getDropRow(board, col);
-        board[row][col] = 1;
-        const moves = existing.moves + 1;
-        const win = findFourInRow(board, 1);
-        if (win) {
-          winnerId = bot.id;
-          winningCells = win;
-          nextProgress[bot.id] = {
-            board,
-            streak: 4,
-            moves,
-            lastMove: [row, col],
-          };
-          break;
-        }
-
-        const defCol = chooseBestColumn(board, 2, comp);
-        if (defCol !== -1) {
-          const defRow = getDropRow(board, defCol);
-          board[defRow][defCol] = 2;
-        }
-
-        nextProgress[bot.id] = {
-          board,
-          streak: computeLongestStreak(board, 1),
-          moves,
-          lastMove: [row, col],
-        };
+      if (curC4.phase !== 'playing' || curC4.winnerId || curC4.isDraw) return;
+      const curBoard =
+        curC4.board && curC4.board.length === (curC4.rows ?? 6)
+          ? cloneBoard(curC4.board)
+          : Array.from({ length: curC4.rows ?? 6 }, () =>
+              Array(curC4.cols ?? 7).fill(0)
+            );
+      const col = chooseBestColumn(
+        curBoard,
+        botPiece,
+        curC4.complexity ?? 'tactical'
+      );
+      if (col !== -1) {
+        syncRef.current.dispatchGameAction({
+          type: 'C4_DROP',
+          playerId: botId,
+          col,
+        });
       }
+    }, 650);
 
-      const nextPlayers = { ...curState.players };
-      const nextLog = [...curC4.log];
-      if (winnerId) {
-        const wName = nextPlayers[winnerId]?.name ?? 'Bot';
-        if (nextPlayers[winnerId]) {
-          nextPlayers[winnerId] = {
-            ...nextPlayers[winnerId],
-            score: nextPlayers[winnerId].score + 150,
-          };
-        }
-        nextLog.push(`${wName} connected 4 first!`);
-      }
+    return () => clearTimeout(timer);
+  }, [
+    sync.isHost,
+    c4.phase,
+    c4.winnerId,
+    c4.isDraw,
+    turnIndex,
+    c4.moves,
+    activePlayer,
+    participants.length,
+  ]);
 
-      syncRef.current.dispatchGameAction({
-        type: 'C4_SYNC',
-        connect4: {
-          ...curC4,
-          phase: winnerId ? 'gameover' : 'playing',
-          progress: nextProgress,
-          winnerId,
-          winningCells,
-          log: nextLog.slice(-10),
-        },
-        players: winnerId ? nextPlayers : undefined,
-      });
-    }, 1100);
-
-    return () => clearInterval(interval);
-  }, [sync.isHost, c4.phase, c4.round, c4.seed]);
-
-  // Host-Authoritative Engine for Human Progress & Next Round
+  // Host-Authoritative Engine for Turn-Based Disc Drops & Next Round
   useEffect(() => {
     if (!sync.isHost) return;
     const unsub = sync.subscribeGameAction((action) => {
       const s = stateRef.current;
       const cur = s.connect4;
-      const players = Object.values(s.players);
+      const allPlayers = Object.values(s.players).sort(
+        (a, b) => a.joinedAt - b.joinedAt
+      );
+      const humans = allPlayers.filter((p) => !p.isBot);
+      const activeList = humans.length >= 2 ? humans : allPlayers;
 
       if (action.type === 'C4_NEXT_ROUND') {
         const nextRound = cur.round + 1;
-        const defRows: 6 | 7 = players.length >= 3 ? 7 : 6;
-        const defCols: 7 | 8 | 9 = players.length >= 5 ? 9 : players.length >= 3 ? 8 : 7;
+        const defRows: 6 | 7 = activeList.length >= 3 ? 7 : 6;
+        const defCols: 7 | 8 | 9 =
+          activeList.length >= 5 ? 9 : activeList.length >= 3 ? 8 : 7;
         const fresh = createInitialConnectFourState(
           nextRound,
           action.complexity ?? cur.complexity ?? 'tactical',
@@ -490,42 +372,66 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
         return;
       }
 
-      if (action.type === 'C4_PROGRESS') {
-        if (cur.phase !== 'playing' || cur.winnerId) return;
-        if (action.round !== cur.round) return;
+      if (action.type === 'C4_DROP') {
+        if (cur.phase !== 'playing' || cur.winnerId || cur.isDraw) return;
+        if (activeList.length === 0) return;
 
-        const nextProgress = {
-          ...cur.progress,
-          [action.playerId]: {
-            board: action.board,
-            streak: action.streak,
-            moves: action.moves,
-            lastMove: action.lastMove,
-          },
-        };
+        const curTurn = cur.turnIndex ?? 0;
+        const expected = activeList[curTurn % activeList.length];
+        if (!expected || expected.id !== action.playerId) return;
 
-        let winnerId: string | undefined;
-        let winningCells: [number, number][] | undefined;
+        const rCount = cur.rows ?? 6;
+        const cCount = cur.cols ?? 7;
+        if (action.col < 0 || action.col >= cCount) return;
+
+        const board =
+          cur.board && cur.board.length === rCount && cur.board[0]?.length === cCount
+            ? cloneBoard(cur.board)
+            : Array.from({ length: rCount }, () => Array(cCount).fill(0));
+
+        const dropRow = getDropRow(board, action.col);
+        if (dropRow === -1) return;
+
+        const piece = (curTurn % activeList.length) + 1;
+        board[dropRow][action.col] = piece;
+
+        const win = findFourInRow(board, piece);
+        const boardFull = !win && board[0].every((cell) => cell !== 0);
+        const nextMoves = (cur.moves ?? 0) + 1;
         const nextPlayers = { ...s.players };
         const nextLog = [...cur.log];
 
-        if (action.winningCells && action.winningCells.length === 4) {
-          winnerId = action.playerId;
-          winningCells = action.winningCells;
-          const wName = nextPlayers[winnerId]?.name ?? 'Player';
+        let winnerId: string | undefined;
+        let winningCells: [number, number][] | undefined;
+
+        if (win) {
+          winnerId = expected.id;
+          winningCells = win;
           if (nextPlayers[winnerId]) {
             nextPlayers[winnerId] = {
               ...nextPlayers[winnerId],
               score: nextPlayers[winnerId].score + 150,
             };
           }
-          nextLog.push(`${wName} connected 4 first!`);
+          nextLog.push(`${expected.name} connected 4!`);
+          audioEngine.playCombo();
+        } else if (boardFull) {
+          nextLog.push('Board full — Draw game!');
+        } else {
+          nextLog.push(`${expected.name} dropped in Col ${action.col + 1}.`);
         }
+
+        const nextTurnIndex =
+          win || boardFull ? curTurn : (curTurn + 1) % activeList.length;
 
         const nextState: ConnectFourState = {
           ...cur,
-          phase: winnerId ? 'gameover' : 'playing',
-          progress: nextProgress,
+          phase: win || boardFull ? 'gameover' : 'playing',
+          board,
+          turnIndex: nextTurnIndex,
+          moves: nextMoves,
+          lastMove: [dropRow, action.col],
+          isDraw: boardFull,
           winnerId,
           winningCells,
           log: nextLog.slice(-10),
@@ -541,81 +447,33 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
     return unsub;
   }, [sync]);
 
-  const handleDrop = (col: number) => {
-    if (c4.phase !== 'playing' || c4.winnerId || localBusy) return;
-    const row = getDropRow(localBoard, col);
-    if (row === -1) return;
-
+  const handleColumnClick = (col: number) => {
+    if (!isMyTurn) return;
+    if (getDropRow(sharedBoard, col) === -1) return;
     audioEngine.playUiPop(520);
-    const afterPlayer = cloneBoard(localBoard);
-    afterPlayer[row][col] = 1;
-    const nextMoves = localMoves + 1;
-    const win = findFourInRow(afterPlayer, 1);
-
-    setLocalBoard(afterPlayer);
-    setLocalMoves(nextMoves);
-    setLocalLastMove([row, col]);
-
-    if (win) {
-      audioEngine.playCombo();
-      sync.dispatchGameAction({
-        type: 'C4_PROGRESS',
-        playerId: sync.selfId,
-        round: c4.round,
-        board: afterPlayer,
-        streak: 4,
-        moves: nextMoves,
-        lastMove: [row, col],
-        winningCells: win,
-      });
-      return;
-    }
-
-    // Smart defensive board opponent responds with alpha-beta Minimax
-    setLocalBusy(true);
-    setTimeout(() => {
-      if (stateRef.current.connect4.phase !== 'playing') {
-        setLocalBusy(false);
-        return;
-      }
-      const curComp = stateRef.current.connect4.complexity ?? 'tactical';
-      const afterDef = cloneBoard(afterPlayer);
-      const defCol = chooseBestColumn(afterDef, 2, curComp);
-      if (defCol !== -1) {
-        const defRow = getDropRow(afterDef, defCol);
-        afterDef[defRow][defCol] = 2;
-        audioEngine.playUiPop(390);
-      }
-
-      const hasSpace = afterDef[0].some((cell) => cell === 0);
-      const finalBoard = hasSpace ? afterDef : cloneBoard(baseBoard);
-
-      setLocalBoard(finalBoard);
-      setLocalBusy(false);
-
-      syncRef.current.dispatchGameAction({
-        type: 'C4_PROGRESS',
-        playerId: syncRef.current.selfId,
-        round: stateRef.current.connect4.round,
-        board: finalBoard,
-        streak: computeLongestStreak(finalBoard, 1),
-        moves: nextMoves,
-        lastMove: [row, col],
-      });
-    }, 180);
+    sync.dispatchGameAction({
+      type: 'C4_DROP',
+      playerId: sync.selfId,
+      col,
+    });
   };
-
-  const displayBoard =
-    c4.phase === 'gameover' && c4.winnerId && c4.progress[c4.winnerId]
-      ? c4.progress[c4.winnerId].board
-      : localBoard;
 
   const isWinningCell = (r: number, c: number) =>
     Boolean(activeWinningLine?.some(([wr, wc]) => wr === r && wc === c));
 
+  const statusPrompt = c4.winnerId
+    ? `${(sync.roomState.players[c4.winnerId]?.name ?? 'WINNER').toUpperCase()} CONNECTED 4!`
+    : c4.isDraw
+    ? 'BOARD FULL — DRAW GAME!'
+    : isMyTurn
+    ? `YOUR TURN — SELECT COLUMN [1–${cols}]`
+    : activePlayer
+    ? `WAITING FOR ${activePlayer.name.toUpperCase()}...`
+    : 'WAITING FOR PLAYERS...';
+
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3">
-      {/* Header + Controls + Live Opponent Progress Strip */}
+      {/* Header + Controls + Active Players Strip */}
       <div className="retro-panel w-full overflow-hidden">
         <div className="retro-titlebar flex min-h-6 flex-wrap items-center justify-between gap-2 px-2.5 py-1">
           <div className="flex items-center gap-2">
@@ -628,7 +486,7 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
-            {sync.isHost && (
+            {sync.isHost && humanPlayers.length <= 1 && (
               <div className="flex items-center gap-1">
                 {(['casual', 'tactical', 'master'] as const).map((lvl) => (
                   <button
@@ -693,61 +551,29 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto p-2">
-          {sync.playerList.map((p, idx) => {
+          {participants.map((p, idx) => {
             const pColor = PLAYER_PIGMENTS[idx % PLAYER_PIGMENTS.length];
-            const prog =
-              p.id === sync.selfId && c4.phase === 'playing'
-                ? {
-                    board: localBoard,
-                    streak: computeLongestStreak(localBoard, 1),
-                    moves: localMoves,
-                  }
-                : c4.progress[p.id] ?? {
-                    board: baseBoard,
-                    streak: computeLongestStreak(baseBoard, 1),
-                    moves: 0,
-                  };
+            const isTurn = c4.phase === 'playing' && activePlayer?.id === p.id;
             const isWin = c4.winnerId === p.id;
 
             return (
               <div
                 key={p.id}
-                className={`flex shrink-0 items-center gap-2 px-2 py-1.5 ${
-                  isWin ? 'retro-lcd' : 'retro-well'
+                className={`flex shrink-0 items-center gap-2 px-2.5 py-1.5 ${
+                  isWin || isTurn ? 'retro-lcd' : 'retro-well'
                 }`}
               >
-                <div
-                  className="grid gap-[2px] border border-[#0A0C0B] bg-[#1B2D48] p-1"
-                  style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-                >
-                  {prog.board.map((row, r) =>
-                    row.map((cell, c) => (
-                      <span
-                        key={`${r}-${c}`}
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{
-                          backgroundColor:
-                            cell === 1
-                              ? pColor
-                              : cell === 2
-                              ? '#E5A93B'
-                              : '#121513',
-                        }}
-                      />
-                    ))
-                  )}
-                </div>
-
-                <div className="min-w-[64px]">
-                  <span className="block max-w-[74px] truncate text-[11px] font-semibold">
+                <span
+                  className="h-3.5 w-3.5 shrink-0 rounded-full border border-[#0A0C0B]"
+                  style={{ backgroundColor: pColor }}
+                />
+                <div className="min-w-[68px]">
+                  <span className="block max-w-[90px] truncate text-[11px] font-semibold">
                     {p.name}
                   </span>
-                  <div className="flex items-center gap-2 font-pixel text-[9px] opacity-85">
-                    <span style={{ color: prog.streak >= 3 ? '#E5A93B' : undefined }}>
-                      {prog.streak}/4
-                    </span>
-                    <span>{prog.moves}M</span>
-                  </div>
+                  <span className="font-pixel text-[8px] uppercase opacity-80">
+                    {isWin ? 'WINNER' : isTurn ? 'ACTIVE TURN' : p.isBot ? 'CPU' : 'READY'}
+                  </span>
                 </div>
               </div>
             );
@@ -758,14 +584,15 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
       {/* Classic Cobalt Molded-Plastic Arcade Drop Frame */}
       <div className="retro-panel relative w-full max-w-[min(94vw,calc(100dvh-295px)*1.2,560px)] overflow-hidden sm:max-w-[min(78vw,calc(100dvh-270px)*1.2,600px)]">
         <div className="p-2.5 sm:p-3">
-          <div className="retro-lcd mb-2 flex items-center justify-between px-2.5 py-1 text-[11px]">
-            <span className="truncate font-pixel text-[10px] uppercase">
-              ►{' '}
-              {c4.winnerId
-                ? `${(sync.roomState.players[c4.winnerId]?.name ?? 'WINNER').toUpperCase()} CONNECTED 4!`
-                : (soloPossibilityLabel ?? 'DROP DISC — FIRST TO 4 WINS').toUpperCase()}
+          <div className="retro-lcd mb-2 flex items-center justify-between gap-2 px-2.5 py-1 text-[11px]">
+            <span
+              className={`truncate font-pixel text-[10px] uppercase ${
+                isMyTurn ? 'text-[#8CE070]' : 'text-[#E5A93B]'
+              }`}
+            >
+              ► {statusPrompt}
             </span>
-            <span className="font-pixel text-[9px]">{localMoves} MOVES</span>
+            <span className="shrink-0 font-pixel text-[9px]">{totalMoves} MOVES</span>
           </div>
 
           <div
@@ -773,11 +600,7 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
             style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
           >
             {Array.from({ length: cols }, (_, col) => {
-              const canDrop =
-                c4.phase === 'playing' &&
-                !c4.winnerId &&
-                !localBusy &&
-                getDropRow(localBoard, col) !== -1;
+              const canDrop = isMyTurn && getDropRow(sharedBoard, col) !== -1;
 
               return (
                 <button
@@ -786,7 +609,7 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
                   disabled={!canDrop}
                   onMouseEnter={() => canDrop && setHoveredCol(col)}
                   onMouseLeave={() => setHoveredCol(null)}
-                  onClick={() => handleDrop(col)}
+                  onClick={() => handleColumnClick(col)}
                   className={`flex flex-col gap-1.5 p-0.5 sm:gap-2 ${
                     canDrop
                       ? hoveredCol === col
@@ -797,17 +620,13 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
                   aria-label={`Drop disc in column ${col + 1}`}
                 >
                   {Array.from({ length: rows }, (_, row) => {
-                    const cell = displayBoard[row]?.[col] ?? 0;
+                    const cell = sharedBoard[row]?.[col] ?? 0;
                     const isWin = isWinningCell(row, col);
                     const isFresh =
-                      c4.phase === 'playing' &&
-                      localLastMove?.[0] === row &&
-                      localLastMove?.[1] === col;
+                      c4.lastMove?.[0] === row && c4.lastMove?.[1] === col;
                     const fill =
-                      cell === 1
-                        ? '#C93B3B'
-                        : cell === 2
-                        ? '#E5A93B'
+                      cell > 0
+                        ? PLAYER_PIGMENTS[(cell - 1) % PLAYER_PIGMENTS.length]
                         : '#121513';
 
                     return (
@@ -833,12 +652,14 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
             })}
           </div>
 
-          {c4.phase === 'gameover' && c4.winnerId && (
+          {c4.phase === 'gameover' && (c4.winnerId || c4.isDraw) && (
             <div className="retro-well mt-2.5 flex items-center justify-between px-3 py-2">
               <div className="flex items-center gap-2">
                 <Trophy className="h-4 w-4 text-[#E5A93B]" />
                 <span className="font-pixel text-[10px] uppercase text-[#8CE070]">
-                  {sync.roomState.players[c4.winnerId]?.name ?? 'Winner'} WINS R{c4.round} (+150 PTS)
+                  {c4.winnerId
+                    ? `${sync.roomState.players[c4.winnerId]?.name ?? 'Winner'} WINS R${c4.round} (+150 PTS)`
+                    : `R${c4.round} DRAW — BOARD FULL`}
                 </span>
               </div>
               <button

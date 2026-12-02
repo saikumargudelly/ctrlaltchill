@@ -304,8 +304,12 @@ export function createInitialConnectFourState(
     complexity,
     rows,
     cols,
+    board: Array.from({ length: rows }, () => Array(cols).fill(0)),
+    turnIndex: 0,
+    moves: 0,
+    isDraw: false,
     progress: {},
-    log: [`Round ${round} started. First to connect 4 wins.`],
+    log: [`Round ${round} started. Drop discs turn-by-turn — first to connect 4 wins.`],
   };
 }
 

@@ -127,6 +127,8 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
 
   // Animation refs for 60fps choreography
   const prevPositionsRef = useRef<Record<string, number>>({});
+  const lastAnimatedMoveIdRef = useRef<string>('');
+  const turnAdvancePendingRef = useRef<boolean>(false);
   const choreoRef = useRef<Record<string, ActiveChoreo>>({});
   const ripplesRef = useRef<TileRipple[]>([]);
   const sparksRef = useRef<TrailSpark[]>([]);
@@ -193,6 +195,10 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
 
   // Detect position changes to trigger hop / snake-slide / ladder-climb choreography
   useEffect(() => {
+    const moveKey = `${snakesState.globalTurns}:${snakesState.turnIndex}:${JSON.stringify(snakesState.positions)}`;
+    if (lastAnimatedMoveIdRef.current === moveKey) return;
+    lastAnimatedMoveIdRef.current = moveKey;
+
     const now = performance.now();
     sync.playerList.forEach((p) => {
       const target = snakesState.positions[p.id] ?? 1;
@@ -242,7 +248,14 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
 
       prevPositionsRef.current[p.id] = target;
     });
-  }, [snakesState.positions, snakesState.snakes, snakesState.ladders, sync.playerList]);
+  }, [
+    snakesState.positions,
+    snakesState.snakes,
+    snakesState.ladders,
+    snakesState.globalTurns,
+    snakesState.turnIndex,
+    sync.playerList,
+  ]);
 
   // Host-Authoritative Turn Resolution (unchanged rules)
   useEffect(() => {
@@ -306,7 +319,7 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
       }
 
       if (action.type === 'SNAKES_ROLL') {
-        if (cur.winnerId) return;
+        if (cur.winnerId || turnAdvancePendingRef.current) return;
         const expectedPlayer = players[cur.turnIndex % players.length];
         if (!expectedPlayer || expectedPlayer.id !== action.playerId) return;
 
@@ -316,25 +329,64 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
 
         const nextPositions = { ...cur.positions };
         const startPos = nextPositions[action.playerId] ?? 1;
-        let landed = startPos + roll;
+        const rawTarget = startPos + roll;
 
-        if (landed > 100) {
-          landed = 100 - (landed - 100);
+        // Exact-100 Hold Rule: overshoot holds steady at startPos and passes turn after 700ms
+        if (rawTarget > 100) {
+          const needed = 100 - startPos;
+          const holdMsg = `NEED EXACT ${needed} TO FINISH — TURN PASSED`;
+          const holdState: SnakesState = {
+            ...cur,
+            positions: nextPositions,
+            lastRoll: baseRoll,
+            consecutiveSixes: 0,
+            loadedBonus: { ...cur.loadedBonus, [action.playerId]: false },
+            shiftBanner: undefined,
+            log: [
+              ...cur.log.slice(-12),
+              `${expectedPlayer.name} rolled ${baseRoll}${hasLoaded ? '+3' : ''}: ${holdMsg}`,
+            ],
+          };
+          turnAdvancePendingRef.current = true;
+          sync.dispatchGameAction({ type: 'SNAKES_SYNC', snakes: holdState });
+
+          setTimeout(() => {
+            turnAdvancePendingRef.current = false;
+            const latest = stateRef.current;
+            const latestPlayers = Object.values(latest.players).sort(
+              (a, b) => a.joinedAt - b.joinedAt
+            );
+            if (latestPlayers.length === 0 || latest.snakes.winnerId) return;
+            sync.dispatchGameAction({
+              type: 'SNAKES_SYNC',
+              snakes: {
+                ...latest.snakes,
+                turnIndex: (latest.snakes.turnIndex + 1) % latestPlayers.length,
+                globalTurns: latest.snakes.globalTurns + 1,
+              },
+            });
+          }, 700);
+          return;
         }
+
+        let landed = rawTarget;
 
         const logs = [
           ...cur.log.slice(-12),
           `${expectedPlayer.name} rolled ${baseRoll}${hasLoaded ? '+3' : ''} → ${landed}`,
         ];
 
-        const ladderHit = cur.ladders.find((l) => l.from === landed);
-        const snakeHit = cur.snakes.find((sn) => sn.from === landed);
-        if (ladderHit) {
-          landed = ladderHit.to;
-          logs.push(`🪜 ${expectedPlayer.name} climbed Ladder to ${landed}!`);
-        } else if (snakeHit) {
-          landed = snakeHit.to;
-          logs.push(`🐍 ${expectedPlayer.name} slid down Snake to ${landed}!`);
+        // Exact 100 wins immediately without running snake/ladder checks
+        if (landed !== 100) {
+          const ladderHit = cur.ladders.find((l) => l.from === landed);
+          const snakeHit = cur.snakes.find((sn) => sn.from === landed);
+          if (ladderHit) {
+            landed = ladderHit.to;
+            logs.push(`🪜 ${expectedPlayer.name} climbed Ladder to ${landed}!`);
+          } else if (snakeHit) {
+            landed = snakeHit.to;
+            logs.push(`🐍 ${expectedPlayer.name} slid down Snake to ${landed}!`);
+          }
         }
 
         nextPositions[action.playerId] = landed;

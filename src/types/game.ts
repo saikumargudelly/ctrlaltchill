@@ -157,6 +157,11 @@ export interface ConnectFourState {
   complexity: ConnectFourComplexity;
   rows: 6 | 7;
   cols: 7 | 8 | 9;
+  board?: number[][];
+  turnIndex?: number;
+  moves?: number;
+  lastMove?: [number, number];
+  isDraw?: boolean;
   progress: Record<string, ConnectFourPlayerProgress>;
   winnerId?: string;
   winningCells?: [number, number][];
@@ -286,6 +291,7 @@ export type GameActionPayload =
   | { type: 'DOTS_RESET'; gridSize?: 6 | 8 | 10 }
   | { type: 'DOTS_SYNC'; dots: DotsBoxesState; players?: Record<string, Player> }
   // Connect 4 Sprint
+  | { type: 'C4_DROP'; playerId: string; col: number }
   | {
       type: 'C4_PROGRESS';
       playerId: string;
