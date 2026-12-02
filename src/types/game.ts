@@ -1,4 +1,13 @@
-export type ActiveGame = 'snakes' | 'ludo' | 'uno' | 'dots' | 'connect4';
+export type ActiveGame =
+  | 'snakes'
+  | 'ludo'
+  | 'uno'
+  | 'dots'
+  | 'connect4'
+  | 'bingo'
+  | 'sos'
+  | 'donkey'
+  | 'mahabharata';
 
 export type AvatarId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -154,6 +163,85 @@ export interface ConnectFourState {
   log: string[];
 }
 
+// --- GAME 6: NOTEBOOK BINGO (5x5) ---
+export interface BingoState {
+  grids: Record<string, number[]>; // playerId -> 25 numbers (1..25)
+  called: number[];
+  turnIndex: number;
+  winnerIds: string[];
+  log: string[];
+}
+
+// --- GAME 7: SOS GRID ---
+export interface SosLine {
+  r1: number;
+  c1: number;
+  r2: number;
+  c2: number;
+  playerId: string;
+}
+
+export interface SosState {
+  gridSize: 6 | 8;
+  board: Record<string, 'S' | 'O'>; // "r-c" -> 'S' | 'O'
+  lines: SosLine[];
+  scores: Record<string, number>;
+  turnIndex: number;
+  winnerId?: string;
+  log: string[];
+}
+
+// --- GAME 8: DONKEY / GADIDHA / BHABHI ---
+export type Suit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
+
+export interface PlayingCard {
+  id: string;
+  suit: Suit;
+  rank: number; // 2..14 (14 = Ace)
+}
+
+export interface DonkeyTrickPlay {
+  playerId: string;
+  card: PlayingCard;
+}
+
+export interface DonkeyState {
+  phase: 'lobby' | 'playing' | 'gameover';
+  hands: Record<string, PlayingCard[]>;
+  trick: DonkeyTrickPlay[];
+  ledSuit: Suit | null;
+  turnOrder: string[]; // active players still holding cards (or in current trick)
+  turnIndex: number;
+  safeIds: string[];
+  donkeyId?: string;
+  thullaBanner?: string;
+  log: string[];
+}
+
+// --- GAME 9: MAHABHARATA CHITS (4/5/6-CHIT PASSING & CENTER SLAM) ---
+export type MahabharataWarrior =
+  | 'KRISHNA'
+  | 'ARJUNA'
+  | 'KARNA'
+  | 'BHISHMA'
+  | 'ABHIMANYU';
+
+export interface MahabharataState {
+  phase: 'passing' | 'slamming' | 'roundover' | 'gameover';
+  round: number;
+  maxRounds: number;
+  chitsPerSet: 4 | 5 | 6;
+  hands: Record<string, MahabharataWarrior[]>;
+  turnIndex: number;
+  lastPassedTo?: string;
+  matchedPlayerId?: string;
+  matchedWarrior?: MahabharataWarrior;
+  slamOrder: string[];
+  roundPoints: Record<string, number>;
+  totalScores: Record<string, number>;
+  log: string[];
+}
+
 export interface RoomState {
   activeGame: ActiveGame;
   hostId: string;
@@ -163,6 +251,10 @@ export interface RoomState {
   uno: UnoState;
   dots: DotsBoxesState;
   connect4: ConnectFourState;
+  bingo: BingoState;
+  sos: SosState;
+  donkey: DonkeyState;
+  mahabharata: MahabharataState;
 }
 
 export type PresencePayload = {
@@ -210,4 +302,23 @@ export type GameActionPayload =
       rows?: 6 | 7;
       cols?: 7 | 8 | 9;
     }
-  | { type: 'C4_SYNC'; connect4: ConnectFourState; players?: Record<string, Player> };
+  | { type: 'C4_SYNC'; connect4: ConnectFourState; players?: Record<string, Player> }
+  // Notebook Bingo
+  | { type: 'BINGO_CALL'; playerId: string; num: number }
+  | { type: 'BINGO_SHUFFLE'; playerId: string; grid: number[] }
+  | { type: 'BINGO_RESET' }
+  | { type: 'BINGO_SYNC'; bingo: BingoState; players?: Record<string, Player> }
+  // SOS Grid
+  | { type: 'SOS_PLACE'; playerId: string; r: number; c: number; letter: 'S' | 'O' }
+  | { type: 'SOS_RESET'; gridSize?: 6 | 8 }
+  | { type: 'SOS_SYNC'; sos: SosState; players?: Record<string, Player> }
+  // Donkey / Gadidha
+  | { type: 'DONKEY_START' }
+  | { type: 'DONKEY_PLAY'; playerId: string; cardId: string }
+  | { type: 'DONKEY_SYNC'; donkey: DonkeyState; players?: Record<string, Player> }
+  // Mahabharata Chits
+  | { type: 'MAHA_SET_CHITS'; chitsPerSet: 4 | 5 | 6 }
+  | { type: 'MAHA_PASS'; playerId: string; chitIndex: number }
+  | { type: 'MAHA_SLAM'; playerId: string }
+  | { type: 'MAHA_NEXT_ROUND' }
+  | { type: 'MAHA_SYNC'; mahabharata: MahabharataState; players?: Record<string, Player> };

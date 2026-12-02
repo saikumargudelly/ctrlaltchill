@@ -25,6 +25,10 @@ import { LudoBlitz } from '@/components/games/LudoBlitz';
 import { UnoBlitz } from '@/components/games/UnoBlitz';
 import { DotsBoxes } from '@/components/games/DotsBoxes';
 import { ConnectFourSprint } from '@/components/games/ConnectFourSprint';
+import { NotebookBingo } from '@/components/games/NotebookBingo';
+import { SosGame } from '@/components/games/SosGame';
+import { DonkeyCards } from '@/components/games/DonkeyCards';
+import { MahabharataChits } from '@/components/games/MahabharataChits';
 
 interface RoomShellProps {
   sync: RoomSyncContext;
@@ -106,9 +110,22 @@ export function RoomShell({ sync }: RoomShellProps) {
       ? sync.roomState.uno.turnIndex
       : sync.roomState.activeGame === 'dots'
       ? sync.roomState.dots.turnIndex
+      : sync.roomState.activeGame === 'bingo'
+      ? sync.roomState.bingo.turnIndex
+      : sync.roomState.activeGame === 'sos'
+      ? sync.roomState.sos.turnIndex
+      : sync.roomState.activeGame === 'mahabharata' &&
+        sync.roomState.mahabharata.phase === 'passing'
+      ? sync.roomState.mahabharata.turnIndex
       : -1;
   const activeTurnId =
-    activeTurnIdx >= 0
+    sync.roomState.activeGame === 'donkey'
+      ? sync.roomState.donkey.phase === 'playing' && sync.roomState.donkey.turnOrder.length > 0
+        ? sync.roomState.donkey.turnOrder[
+            sync.roomState.donkey.turnIndex % sync.roomState.donkey.turnOrder.length
+          ]
+        : undefined
+      : activeTurnIdx >= 0
       ? sync.playerList[activeTurnIdx % Math.max(1, sync.playerList.length)]?.id
       : undefined;
 
@@ -363,6 +380,10 @@ export function RoomShell({ sync }: RoomShellProps) {
           {sync.roomState.activeGame === 'uno' && <UnoBlitz sync={sync} />}
           {sync.roomState.activeGame === 'dots' && <DotsBoxes sync={sync} />}
           {sync.roomState.activeGame === 'connect4' && <ConnectFourSprint sync={sync} />}
+          {sync.roomState.activeGame === 'bingo' && <NotebookBingo sync={sync} />}
+          {sync.roomState.activeGame === 'sos' && <SosGame sync={sync} />}
+          {sync.roomState.activeGame === 'donkey' && <DonkeyCards sync={sync} />}
+          {sync.roomState.activeGame === 'mahabharata' && <MahabharataChits sync={sync} />}
         </main>
 
         {/* Mobile/Tablet Backdrop */}

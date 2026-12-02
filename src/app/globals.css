@@ -132,3 +132,17 @@ button,
 .animate-float-up {
   animation: float-up 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+@keyframes bingo-strike {
+  from {
+    stroke-dashoffset: 700;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-bingo-strike {
+  stroke-dasharray: 700;
+  animation: bingo-strike 240ms ease-out forwards;
+}

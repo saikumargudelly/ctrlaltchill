@@ -5,17 +5,21 @@ import { createP2PRoom, electHost, type RoomChannels } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
 import type {
   AvatarId,
+  BingoState,
   ChatMessage,
   ConnectFourComplexity,
   ConnectFourState,
+  DonkeyState,
   DotsBoxesState,
   EmojiReaction,
   GameActionPayload,
   LudoState,
+  MahabharataState,
   Player,
   RoomState,
   SnakesJump,
   SnakesState,
+  SosState,
   UnoState,
 } from '@/types/game';
 
@@ -288,6 +292,55 @@ export function createInitialConnectFourState(
   };
 }
 
+export function createInitialBingoState(): BingoState {
+  return {
+    grids: {},
+    called: [],
+    turnIndex: 0,
+    winnerIds: [],
+    log: ['Notebook Bingo ready. Call a number 1-25.'],
+  };
+}
+
+export function createInitialSosState(gridSize: 6 | 8 = 6): SosState {
+  return {
+    gridSize,
+    board: {},
+    lines: [],
+    scores: {},
+    turnIndex: 0,
+    log: ['SOS Grid ready. Place S or O to form S-O-S.'],
+  };
+}
+
+export function createInitialDonkeyState(): DonkeyState {
+  return {
+    phase: 'lobby',
+    hands: {},
+    trick: [],
+    ledSuit: null,
+    turnOrder: [],
+    turnIndex: 0,
+    safeIds: [],
+    log: ['Donkey / Gadidha ready. Deal 52 cards to begin.'],
+  };
+}
+
+export function createInitialMahabharataState(chitsPerSet: 4 | 5 | 6 = 4): MahabharataState {
+  return {
+    phase: 'passing',
+    round: 1,
+    maxRounds: 5,
+    chitsPerSet,
+    hands: {},
+    turnIndex: 0,
+    slamOrder: [],
+    roundPoints: {},
+    totalScores: {},
+    log: ['Mahabharata Chits ready. Pass chits clockwise to match a warrior!'],
+  };
+}
+
 function createInitialRoomState(selfId: string): RoomState {
   return {
     activeGame: 'snakes',
@@ -298,6 +351,10 @@ function createInitialRoomState(selfId: string): RoomState {
     uno: createInitialUnoState(),
     dots: createInitialDotsState(),
     connect4: createInitialConnectFourState(),
+    bingo: createInitialBingoState(),
+    sos: createInitialSosState(),
+    donkey: createInitialDonkeyState(),
+    mahabharata: createInitialMahabharataState(),
   };
 }
 
@@ -410,6 +467,38 @@ export function useRoomSync(
             next = {
               ...prev,
               connect4: action.connect4,
+              players: action.players ?? prev.players,
+            };
+            return next;
+          }
+          case 'BINGO_SYNC': {
+            next = {
+              ...prev,
+              bingo: action.bingo,
+              players: action.players ?? prev.players,
+            };
+            return next;
+          }
+          case 'SOS_SYNC': {
+            next = {
+              ...prev,
+              sos: action.sos,
+              players: action.players ?? prev.players,
+            };
+            return next;
+          }
+          case 'DONKEY_SYNC': {
+            next = {
+              ...prev,
+              donkey: action.donkey,
+              players: action.players ?? prev.players,
+            };
+            return next;
+          }
+          case 'MAHA_SYNC': {
+            next = {
+              ...prev,
+              mahabharata: action.mahabharata,
               players: action.players ?? prev.players,
             };
             return next;
