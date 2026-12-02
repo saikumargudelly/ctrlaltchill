@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createGuestPeerId,
   createMessageId,
   createRoomBroadcastChannel,
   fetchRoomSnapshot,
   getHostPeerId,
+  getOrCreateSessionGuestId,
   normalizeRoomCode,
   postClaimHost,
   postGuestAction,
@@ -407,7 +407,7 @@ export function useRoomSync(
 
   const [isHostMode, setIsHostMode] = useState(isCreator);
   const [selfId, setSelfId] = useState<string>(() =>
-    isCreator ? hostPeerId : createGuestPeerId()
+    isCreator ? hostPeerId : getOrCreateSessionGuestId(normalizedCode)
   );
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [signalingStatus, setSignalingStatus] = useState<SignalingStatus>('retrying');
@@ -431,6 +431,7 @@ export function useRoomSync(
   const bcRef = useRef<BroadcastChannel | null>(null);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
   const processedInboxIdsRef = useRef<Set<string>>(new Set());
+  const removedPlayerIdsRef = useRef<Set<string>>(new Set());
   const localVersionRef = useRef<number>(0);
   const lastHostSyncAtRef = useRef<number>(0);
   const hostReadyRef = useRef<boolean>(false);
@@ -446,13 +447,9 @@ export function useRoomSync(
   });
   const actionListenersRef = useRef<Set<(action: GameActionPayload, senderPeerId: string) => void>>(new Set());
 
-  useEffect(() => {
-    stateRef.current = roomState;
-  }, [roomState]);
-
-  useEffect(() => {
-    messagesRef.current = messages;
-  }, [messages]);
+  // Always keep refs synchronous with latest render state so 800ms intervals never read stale closures
+  stateRef.current = roomState;
+  messagesRef.current = messages;
 
   const markMessageSeen = useCallback((messageId: string): boolean => {
     const seen = seenMessageIdsRef.current;
@@ -494,7 +491,12 @@ export function useRoomSync(
       };
       broadcastPacket({ type: 'ROOM_STATE_SYNC', state: synced });
       lastHostSyncAtRef.current = Date.now();
-      void postHostSync(normalizedCode, selfIdRef.current, synced);
+      void postHostSync(
+        normalizedCode,
+        selfIdRef.current,
+        synced,
+        Array.from(removedPlayerIdsRef.current)
+      );
     },
     [isHostMode, normalizedCode, broadcastPacket]
   );
@@ -627,7 +629,12 @@ export function useRoomSync(
       chatMessages: messages.slice(-60),
     };
     lastHostSyncAtRef.current = Date.now();
-    void postHostSync(normalizedCode, selfIdRef.current, synced);
+    void postHostSync(
+      normalizedCode,
+      selfIdRef.current,
+      synced,
+      Array.from(removedPlayerIdsRef.current)
+    );
   }, [roomState, messages, isHostMode, normalizedCode]);
 
   // Initialize /api/room/[code] relay + BroadcastChannel dual-channel room sync
@@ -636,7 +643,9 @@ export function useRoomSync(
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     hostReadyRef.current = false;
 
-    const myId = isHostMode ? hostPeerId : selfIdRef.current || createGuestPeerId();
+    const myId = isHostMode
+      ? hostPeerId
+      : getOrCreateSessionGuestId(normalizedCode);
     selfIdRef.current = myId;
     setSelfId(myId);
 
@@ -689,6 +698,7 @@ export function useRoomSync(
       if (unmounted || !payload || typeof payload !== 'object') return;
       switch (payload.type) {
         case 'JOIN_REQUEST': {
+          removedPlayerIdsRef.current.delete(payload.player.id);
           const prev = stateRef.current;
           const isNew = !prev.players[payload.player.id];
           const next: RoomState = {
@@ -718,6 +728,7 @@ export function useRoomSync(
           break;
         }
         case 'PLAYER_LEFT': {
+          removedPlayerIdsRef.current.add(payload.playerId);
           const prev = stateRef.current;
           const leaving = prev.players[payload.playerId];
           if (!leaving) return;
@@ -795,12 +806,45 @@ export function useRoomSync(
       };
       lastHostSyncAtRef.current = Date.now();
 
-      void postHostSync(normalizedCode, myId, initialSynced).then((res) => {
+      const adoptServerPlayers = (serverState?: SyncedRoomState | null) => {
+        if (!serverState?.players) return;
+        const serverPlayers = serverState.players;
+        const localPlayers = stateRef.current.players;
+        const missing = Object.entries(serverPlayers).filter(
+          ([pid, p]) =>
+            p &&
+            !p.isBot &&
+            !localPlayers[pid] &&
+            !removedPlayerIdsRef.current.has(pid)
+        );
+        if (
+          missing.length > 0 ||
+          Object.keys(serverPlayers).length > Object.keys(localPlayers).length
+        ) {
+          const merged: Record<string, Player> = { ...localPlayers };
+          for (const [pid, p] of Object.entries(serverPlayers)) {
+            if (p && !removedPlayerIdsRef.current.has(pid) && !merged[pid]) {
+              merged[pid] = p;
+            }
+          }
+          const next: RoomState = { ...stateRef.current, players: merged };
+          stateRef.current = next;
+          setRoomState(next);
+        }
+      };
+
+      void postHostSync(
+        normalizedCode,
+        myId,
+        initialSynced,
+        Array.from(removedPlayerIdsRef.current)
+      ).then((res) => {
         if (unmounted) return;
         if (res.ok) {
           hostReadyRef.current = true;
           setConnectionStatus('connected');
           setSignalingStatus('ready');
+          adoptServerPlayers(res.state);
           processHostInbox(res.inbox);
         } else {
           setSignalingStatus('retrying');
@@ -818,6 +862,7 @@ export function useRoomSync(
             setConnectionStatus('connected');
             setSignalingStatus('ready');
           }
+          adoptServerPlayers(snapshot.state);
           processHostInbox(snapshot.inbox);
           if (Date.now() - lastHostSyncAtRef.current > 6000) {
             const heartbeatSynced: SyncedRoomState = {
@@ -825,7 +870,12 @@ export function useRoomSync(
               chatMessages: messagesRef.current.slice(-60),
             };
             lastHostSyncAtRef.current = Date.now();
-            void postHostSync(normalizedCode, myId, heartbeatSynced);
+            void postHostSync(
+              normalizedCode,
+              myId,
+              heartbeatSynced,
+              Array.from(removedPlayerIdsRef.current)
+            );
           }
         } else {
           // Re-create room record if it expired or cold-started
@@ -834,7 +884,12 @@ export function useRoomSync(
             chatMessages: messagesRef.current.slice(-60),
           };
           lastHostSyncAtRef.current = Date.now();
-          const res = await postHostSync(normalizedCode, myId, synced);
+          const res = await postHostSync(
+            normalizedCode,
+            myId,
+            synced,
+            Array.from(removedPlayerIdsRef.current)
+          );
           if (!unmounted && res.ok) {
             hostReadyRef.current = true;
             setConnectionStatus('connected');
@@ -880,13 +935,13 @@ export function useRoomSync(
         setSignalingStatus('ready');
         addLocalSystemMsg(`Connected to Room ${normalizedCode}.`);
       }
+      const serverPlayers = incoming.players ?? {};
       const next: RoomState = {
         ...incoming,
-        players: {
-          ...incoming.players,
-          [selfIdRef.current]:
-            incoming.players[selfIdRef.current] ?? selfPlayerRef.current,
-        },
+        players:
+          Object.keys(serverPlayers).length > 0
+            ? serverPlayers
+            : { [selfIdRef.current]: selfPlayerRef.current },
       };
       stateRef.current = next;
       setRoomState(next);

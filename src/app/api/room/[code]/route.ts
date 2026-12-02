@@ -17,6 +17,8 @@ export interface RoomRecord {
   inbox: InboxItem[];
 }
 
+type PlayerMap = Record<string, { id?: string; isBot?: boolean; [key: string]: unknown }>;
+
 declare global {
   var __ctrlAltChillRooms: Map<string, RoomRecord> | undefined;
 }
@@ -108,8 +110,14 @@ export async function POST(
     action?: string;
     hostId?: string;
     state?: Record<string, unknown>;
+    removedPlayerIds?: string[];
     senderId?: string;
-    payload?: unknown;
+    payload?: {
+      type?: string;
+      player?: { id?: string; [key: string]: unknown };
+      playerId?: string;
+      [key: string]: unknown;
+    };
     newHostId?: string;
   };
 
@@ -122,15 +130,43 @@ export async function POST(
   if (body.action === 'CREATE_OR_SYNC_HOST') {
     const existing = await getRoom(code);
     const version = (existing?.version ?? 0) + 1;
+    const removedSet = new Set(body.removedPlayerIds ?? []);
+
+    const existingPlayers = ((existing?.state?.players as PlayerMap | undefined) ?? {});
+    const incomingPlayers = ((body.state?.players as PlayerMap | undefined) ?? {});
+    const mergedPlayers: PlayerMap = { ...incomingPlayers };
+
+    // Preserve any human players already registered on the server unless explicitly removed
+    for (const [pid, player] of Object.entries(existingPlayers)) {
+      if (
+        player &&
+        !player.isBot &&
+        !mergedPlayers[pid] &&
+        !removedSet.has(pid) &&
+        Object.keys(mergedPlayers).length < 5
+      ) {
+        mergedPlayers[pid] = player;
+      }
+    }
+
+    const nextState: Record<string, unknown> | null = body.state
+      ? { ...body.state, players: mergedPlayers }
+      : existing?.state ?? null;
+
     const record: RoomRecord = {
       hostId: body.hostId ?? existing?.hostId ?? `host-${code}`,
       version,
       updatedAt: Date.now(),
-      state: body.state ?? existing?.state ?? null,
+      state: nextState,
       inbox: existing?.inbox ?? [],
     };
     await saveRoom(code, record);
-    return NextResponse.json({ ok: true, version, inbox: record.inbox });
+    return NextResponse.json({
+      ok: true,
+      version,
+      inbox: record.inbox,
+      state: record.state,
+    });
   }
 
   if (body.action === 'GUEST_ACTION') {
@@ -141,14 +177,66 @@ export async function POST(
         { status: 404 }
       );
     }
+
+    const payload = body.payload;
+    let nextState = existing.state ? { ...existing.state } : {};
+    let nextVersion = existing.version;
+    let nextUpdatedAt = existing.updatedAt;
+
+    // Atomic roster merge on JOIN_REQUEST / PROFILE_UPDATE / PLAYER_LEFT
+    if (payload?.type === 'JOIN_REQUEST' && payload.player?.id) {
+      const existingPlayers = ((nextState.players as PlayerMap | undefined) ?? {});
+      const pid = payload.player.id;
+      const alreadyExists = Boolean(existingPlayers[pid]);
+      if (alreadyExists || Object.keys(existingPlayers).length < 5) {
+        const mergedPlayers: PlayerMap = {
+          ...existingPlayers,
+          [pid]: {
+            ...(existingPlayers[pid] ?? {}),
+            ...payload.player,
+          },
+        };
+        nextState = { ...nextState, players: mergedPlayers };
+        nextVersion = existing.version + 1;
+        nextUpdatedAt = Date.now();
+      }
+    } else if (payload?.type === 'PROFILE_UPDATE' && payload.player?.id) {
+      const existingPlayers = ((nextState.players as PlayerMap | undefined) ?? {});
+      const pid = payload.player.id;
+      if (existingPlayers[pid]) {
+        nextState = {
+          ...nextState,
+          players: {
+            ...existingPlayers,
+            [pid]: { ...existingPlayers[pid], ...payload.player },
+          },
+        };
+        nextVersion = existing.version + 1;
+        nextUpdatedAt = Date.now();
+      }
+    } else if (payload?.type === 'PLAYER_LEFT' && payload.playerId) {
+      const existingPlayers = ((nextState.players as PlayerMap | undefined) ?? {});
+      if (existingPlayers[payload.playerId]) {
+        const nextPlayers = { ...existingPlayers };
+        delete nextPlayers[payload.playerId];
+        nextState = { ...nextState, players: nextPlayers };
+        nextVersion = existing.version + 1;
+        nextUpdatedAt = Date.now();
+      }
+    }
+
     const item: InboxItem = {
       id: crypto.randomUUID(),
       senderId: body.senderId ?? 'guest',
       payload: body.payload,
       ts: Date.now(),
     };
+
     const nextRecord: RoomRecord = {
       ...existing,
+      version: nextVersion,
+      updatedAt: nextUpdatedAt,
+      state: nextState,
       inbox: [...existing.inbox, item].slice(-40),
     };
     await saveRoom(code, nextRecord);

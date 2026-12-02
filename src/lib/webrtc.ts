@@ -53,9 +53,26 @@ export function getHostPeerId(roomCode: string): string {
 export function createGuestPeerId(): string {
   const short =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().slice(0, 8)
-      : Math.random().toString(36).slice(2, 10);
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   return `guest-${short}`;
+}
+
+export function getOrCreateSessionGuestId(roomCode: string): string {
+  const code = normalizeRoomCode(roomCode);
+  const key = `unwind_guest_id:${code}`;
+  if (typeof window !== 'undefined') {
+    try {
+      const existing = sessionStorage.getItem(key);
+      if (existing) return existing;
+      const created = createGuestPeerId();
+      sessionStorage.setItem(key, created);
+      return created;
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return createGuestPeerId();
 }
 
 export function createMessageId(): string {
@@ -93,8 +110,14 @@ export async function fetchRoomSnapshot(roomCode: string): Promise<RoomGetRespon
 export async function postHostSync(
   roomCode: string,
   hostId: string,
-  state: SyncedRoomState
-): Promise<{ ok: boolean; version?: number; inbox?: InboxItem[] }> {
+  state: SyncedRoomState,
+  removedPlayerIds?: string[]
+): Promise<{
+  ok: boolean;
+  version?: number;
+  inbox?: InboxItem[];
+  state?: SyncedRoomState | null;
+}> {
   const code = normalizeRoomCode(roomCode);
   try {
     const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
@@ -104,11 +127,17 @@ export async function postHostSync(
         action: 'CREATE_OR_SYNC_HOST',
         hostId,
         state,
+        removedPlayerIds,
       }),
       cache: 'no-store',
     });
     if (!res.ok) return { ok: false };
-    return (await res.json()) as { ok: boolean; version?: number; inbox?: InboxItem[] };
+    return (await res.json()) as {
+      ok: boolean;
+      version?: number;
+      inbox?: InboxItem[];
+      state?: SyncedRoomState | null;
+    };
   } catch {
     return { ok: false };
   }
