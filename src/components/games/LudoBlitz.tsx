@@ -101,6 +101,63 @@ function get5WingHomeStretch(arm: number, step: number): { x: number; y: number;
   };
 }
 
+const HOME_STEP = 105;
+
+function computeTargetProgress(
+  progress: number,
+  roll: number,
+  nOuter: number
+): number | null {
+  if (progress >= HOME_STEP) return null;
+  if (progress === -1) return roll === 6 ? 0 : null;
+  if (progress < nOuter - 1) {
+    const raw = progress + roll;
+    if (raw < nOuter - 1) return raw;
+    const over = raw - (nOuter - 1);
+    const target = 100 + over;
+    return target <= HOME_STEP ? target : null;
+  }
+  const target = progress + roll;
+  return target <= HOME_STEP ? target : null;
+}
+
+function canMoveToken(tok: LudoToken, roll: number, nOuter: number): boolean {
+  return computeTargetProgress(tok.progress, roll, nOuter) !== null;
+}
+
+function getValidMoves(tokens: LudoToken[], roll: number, nOuter: number): number[] {
+  return tokens
+    .map((t, i) => (canMoveToken(t, roll, nOuter) ? i : -1))
+    .filter((i) => i !== -1);
+}
+
+function stepsToHome(progress: number, nOuter: number): number | null {
+  if (progress < 0 || progress >= HOME_STEP) return null;
+  if (progress >= 100) return HOME_STEP - progress;
+  return nOuter - 1 - progress + 5;
+}
+
+function buildStepPath(fromProg: number, toProg: number, nOuter: number): number[] {
+  if (fromProg === toProg) return [];
+  if (toProg === -1) return [-1];
+  if (fromProg === -1) return [0];
+
+  const path: number[] = [];
+  if (fromProg < nOuter - 1) {
+    const outerEnd = toProg < 100 ? toProg : nOuter - 2;
+    for (let p = fromProg + 1; p <= outerEnd; p++) {
+      path.push(p);
+    }
+  }
+  if (toProg >= 100) {
+    const hsStart = fromProg >= 100 ? fromProg + 1 : 100;
+    for (let p = hsStart; p <= Math.min(105, toProg); p++) {
+      path.push(p);
+    }
+  }
+  return path.length > 0 ? path : [toProg];
+}
+
 export function LudoBlitz({ sync }: LudoBlitzProps) {
   const ludo = sync.roomState.ludo;
   const stateRef = useRef(sync.roomState);
@@ -111,18 +168,25 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
   const [rolling, setRolling] = useState(false);
   const [captureFlash, setCaptureFlash] = useState(false);
   const [passBanner, setPassBanner] = useState<string | null>(null);
+  const [homeBonusBanner, setHomeBonusBanner] = useState(false);
   const [hoveredPawn, setHoveredPawn] = useState<{
     pid: string;
     armIdx: number;
     ti: number;
     progress: number;
   } | null>(null);
-  // Step-by-step hopping display progress per player+token
+  // Step-by-step hopping display progress & physical arc state per player+token
   const [displayProg, setDisplayProg] = useState<Record<string, number>>({});
+  const [hopMid, setHopMid] = useState<Record<string, boolean>>({});
+  const [animatingKeys, setAnimatingKeys] = useState<Record<string, boolean>>({});
+  const lastAnimatedProgRef = useRef<Record<string, number>>({});
+  const animTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const overshootPassPendingRef = useRef(false);
 
   const isFivePlayer = sync.playerList.length >= 5;
   const totalOuter = isFivePlayer ? 60 : 52;
   const tokenCount = ludo.tokenCount ?? 4;
+  const isAnimating = Object.keys(animatingKeys).length > 0;
 
   const activePlayer = sync.playerList[ludo.turnIndex % Math.max(1, sync.playerList.length)];
   const activePlayerId = activePlayer?.id;
@@ -147,64 +211,100 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
     }));
   };
 
-  // Show 750ms "No 6 — Turn Passed" status indicator when a turn auto-passes
+  // Show 750ms "No 6 — Turn Passed", 900ms "NEED EXACT ...", or 2000ms "COIN HOME! BONUS ROLL GRANTED" banner
   useEffect(() => {
     const lastLog = ludo.log[ludo.log.length - 1] ?? '';
+    if (lastLog.includes('NEED EXACT')) {
+      const idx = lastLog.indexOf('NEED EXACT');
+      setPassBanner(lastLog.slice(idx));
+      const t = setTimeout(() => setPassBanner(null), 900);
+      return () => clearTimeout(t);
+    }
     if (lastLog.includes('No 6 — Turn Passed')) {
       setPassBanner('No 6 — Turn Passed');
       const t = setTimeout(() => setPassBanner(null), 750);
       return () => clearTimeout(t);
     }
+    if (lastLog.includes('COIN HOME! BONUS ROLL GRANTED')) {
+      setHomeBonusBanner(true);
+      const t = setTimeout(() => setHomeBonusBanner(false), 2000);
+      return () => clearTimeout(t);
+    }
   }, [ludo.log]);
 
-  // Step-by-step square hopping animation (100ms per box)
+  // Cleanup any pending hop timers on unmount
   useEffect(() => {
-    const intervals: ReturnType<typeof setInterval>[] = [];
+    const timers = animTimersRef.current;
+    return () => {
+      timers.forEach(clearTimeout);
+    };
+  }, []);
 
+  // Realistic square-by-square hopping animation (125ms per tile) guarded by lastAnimatedProgRef
+  useEffect(() => {
     sync.playerList.forEach((p) => {
       const toks = ludo.tokens[p.id];
       if (!toks) return;
       toks.forEach((tok, ti) => {
         const key = `${p.id}:${ti}`;
-        setDisplayProg((prev) => {
-          const cur = prev[key] ?? tok.progress;
-          if (cur === tok.progress) return prev;
-          if (tok.progress === -1 || cur === -1 || Math.abs(tok.progress - cur) > 12) {
-            return { ...prev, [key]: tok.progress };
-          }
+        const prevProg = lastAnimatedProgRef.current[key];
+        if (prevProg === undefined) {
+          lastAnimatedProgRef.current[key] = tok.progress;
+          setDisplayProg((prev) =>
+            prev[key] === tok.progress ? prev : { ...prev, [key]: tok.progress }
+          );
+          return;
+        }
+        if (prevProg === tok.progress) return;
 
-          let step = 0;
-          const diff = Math.abs(tok.progress - cur);
-          const dir = tok.progress > cur ? 1 : -1;
-          const iv = setInterval(() => {
-            step++;
-            setDisplayProg((currMap) => {
-              const v = currMap[key] ?? tok.progress;
-              if (v === tok.progress || step > diff) {
-                clearInterval(iv);
-                return { ...currMap, [key]: tok.progress };
+        lastAnimatedProgRef.current[key] = tok.progress;
+
+        // Instant snap back to yard on capture
+        if (tok.progress === -1) {
+          audioEngine.playCaptureThud();
+          setDisplayProg((prev) => ({ ...prev, [key]: -1 }));
+          return;
+        }
+
+        const path = buildStepPath(prevProg, tok.progress, totalOuter);
+        if (path.length === 0) return;
+
+        setAnimatingKeys((prev) => ({ ...prev, [key]: true }));
+
+        path.forEach((stepProg, stepIdx) => {
+          const stepStartMs = stepIdx * 125;
+          const tStep = setTimeout(() => {
+            setDisplayProg((prev) => ({ ...prev, [key]: stepProg }));
+            setHopMid((prev) => ({ ...prev, [key]: true }));
+            audioEngine.playTokenHop(stepIdx);
+          }, stepStartMs);
+
+          const tLand = setTimeout(() => {
+            setHopMid((prev) => ({ ...prev, [key]: false }));
+            if (stepIdx === path.length - 1) {
+              setAnimatingKeys((prev) => {
+                const next = { ...prev };
+                delete next[key];
+                return next;
+              });
+              if (stepProg >= 105) {
+                audioEngine.playHomeFanfare();
               }
-              audioEngine.playPawnStep(step);
-              return { ...currMap, [key]: v + dir };
-            });
-          }, 100);
-          intervals.push(iv);
-          return prev;
+            }
+          }, stepStartMs + 68);
+
+          animTimersRef.current.push(tStep, tLand);
         });
       });
     });
-
-    return () => intervals.forEach(clearInterval);
-  }, [ludo.tokens, sync.playerList]);
+  }, [ludo.tokens, sync.playerList, totalOuter]);
 
   // Auto-move after 350ms if human player has only 1 valid token move
   useEffect(() => {
-    if (!isMyTurn || !ludo.mustSelectToken || activePlayer?.isBot) return;
+    if (!isMyTurn || !ludo.mustSelectToken || activePlayer?.isBot || isAnimating) return;
     const myToks = getPlayerTokens(sync.selfId);
     const roll = ludo.lastRoll;
-    const validIndices = myToks
-      .map((t, i) => (t.progress === -1 ? roll === 6 : t.progress < 105) ? i : -1)
-      .filter((i) => i !== -1);
+    const validIndices = getValidMoves(myToks, roll, totalOuter);
 
     if (validIndices.length === 1) {
       const timer = setTimeout(() => {
@@ -218,12 +318,13 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
     }
   });
 
-  // Host-Driven Automated AI Bot Turns (800ms delay, stable primitive deps)
+  // Host-Driven Automated AI Bot Turns (750ms delay, waits for hop animation)
   useEffect(() => {
-    if (!sync.isHost || ludo.winnerId) return;
+    if (!sync.isHost || ludo.winnerId || isAnimating || overshootPassPendingRef.current) return;
     if (!activePlayerIsBot || !activePlayerId) return;
 
     const timer = setTimeout(() => {
+      if (overshootPassPendingRef.current) return;
       const curLudo = stateRef.current.ludo;
       const curSync = syncRef.current;
       const botId = activePlayerId;
@@ -237,9 +338,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
         curLudo.tokens[botId] ??
         Array.from({ length: tokenCount }, () => ({ progress: -1, shielded: false }));
       const roll = curLudo.lastRoll;
-      const valid = toks
-        .map((t, i) => (t.progress === -1 ? roll === 6 : t.progress < 105) ? i : -1)
-        .filter((i) => i !== -1);
+      const valid = getValidMoves(toks, roll, totalOuter);
       if (valid.length === 0) return;
 
       let chosen = valid[0];
@@ -261,7 +360,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
         playerId: botId,
         tokenIndex: chosen,
       });
-    }, 800);
+    }, 750);
 
     return () => clearTimeout(timer);
   }, [
@@ -272,6 +371,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
     ludo.mustSelectToken,
     ludo.lastRoll,
     ludo.turnIndex,
+    isAnimating,
     tokenCount,
     totalOuter,
   ]);
@@ -320,7 +420,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
       }
 
       if (action.type === 'LUDO_ROLL') {
-        if (cur.winnerId || cur.mustSelectToken) return;
+        if (cur.winnerId || cur.mustSelectToken || overshootPassPendingRef.current) return;
         const expected = players[cur.turnIndex % players.length];
         if (!expected || expected.id !== action.playerId) return;
 
@@ -328,11 +428,49 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
         const myTokens = tokensMap[action.playerId];
         const allInYard = myTokens.every((t) => t.progress === -1);
         const roll = rollFairDice(`ludo:${action.playerId}`, { allInYard });
-        const hasValid = myTokens.some((t) =>
-          t.progress === -1 ? roll === 6 : t.progress < 105
-        );
+        const validIndices = getValidMoves(myTokens, roll, nOuter);
 
-        if (!hasValid) {
+        if (validIndices.length === 0) {
+          const activeSteps = myTokens
+            .map((t) => stepsToHome(t.progress, nOuter))
+            .filter((n): n is number => n !== null && n <= 6 && roll > n);
+
+          if (activeSteps.length > 0) {
+            const needed = Math.min(...activeSteps);
+            overshootPassPendingRef.current = true;
+            sync.dispatchGameAction({
+              type: 'LUDO_SYNC',
+              ludo: {
+                ...cur,
+                tokens: tokensMap,
+                lastRoll: roll,
+                mustSelectToken: false,
+                bonusRoll: false,
+                log: [
+                  ...cur.log.slice(-12),
+                  `${expected.name} rolled ${roll} — NEED EXACT ${needed} TO ENTER HOME — NO VALID MOVES`,
+                ],
+              },
+            });
+
+            setTimeout(() => {
+              overshootPassPendingRef.current = false;
+              const latest = stateRef.current;
+              const latestPlayers = Object.values(latest.players).sort(
+                (a, b) => a.joinedAt - b.joinedAt
+              );
+              if (latestPlayers.length === 0 || latest.ludo.winnerId) return;
+              sync.dispatchGameAction({
+                type: 'LUDO_SYNC',
+                ludo: {
+                  ...latest.ludo,
+                  turnIndex: (latest.ludo.turnIndex + 1) % latestPlayers.length,
+                },
+              });
+            }, 900);
+            return;
+          }
+
           sync.dispatchGameAction({
             type: 'LUDO_SYNC',
             ludo: {
@@ -375,19 +513,11 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
         const tok = myTokens[action.tokenIndex];
         if (!tok) return;
 
-        if (tok.progress === -1) {
-          if (roll !== 6) return;
-          tok.progress = 0;
-        } else {
-          let nextProg = tok.progress + roll;
-          if (tok.progress < nOuter && nextProg >= nOuter - 1) {
-            const over = nextProg - (nOuter - 1);
-            nextProg = Math.min(105, 100 + over);
-          } else if (tok.progress >= 100) {
-            nextProg = Math.min(105, tok.progress + roll);
-          }
-          tok.progress = nextProg;
-        }
+        const prevProg = tok.progress;
+        const targetProg = computeTargetProgress(prevProg, roll, nOuter);
+        if (targetProg === null) return;
+        tok.progress = targetProg;
+        const enteredHome = prevProg < HOME_STEP && tok.progress >= HOME_STEP;
 
         tokensMap[action.playerId] = myTokens;
         const logs = [...cur.log.slice(-12)];
@@ -427,7 +557,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
         }
 
         if (captured) {
-          audioEngine.playSmash(0.6);
+          audioEngine.playCaptureThud();
           setCaptureFlash(true);
           setTimeout(() => setCaptureFlash(false), 380);
         }
@@ -443,14 +573,17 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
             };
           }
           logs.push(`🏆 ${expected.name} won Ludo!`);
+        } else if (enteredHome) {
+          logs.push(`★ ${expected.name}: COIN HOME! BONUS ROLL GRANTED ★`);
         }
 
-        const bonus = (roll === 6 || captured) && !finished;
+        const bonus = (roll === 6 || captured || enteredHome) && !finished;
         const nextTurn = bonus ? cur.turnIndex : (cur.turnIndex + 1) % players.length;
 
         const nextState: LudoState = {
           ...cur,
           tokens: tokensMap,
+          lastRoll: bonus ? 0 : cur.lastRoll,
           mustSelectToken: false,
           bonusRoll: bonus,
           turnIndex: nextTurn,
@@ -464,7 +597,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
   }, [sync]);
 
   const handleRoll = () => {
-    if (!isMyTurn || rolling || ludo.mustSelectToken) return;
+    if (!isMyTurn || rolling || ludo.mustSelectToken || isAnimating) return;
     setRolling(true);
     setTimeout(() => {
       setRolling(false);
@@ -539,11 +672,10 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
 
         const clickable =
           isMyTurn &&
+          !isAnimating &&
           ludo.mustSelectToken &&
           p.id === sync.selfId &&
-          (tok.progress === -1
-            ? ludo.lastRoll === 6
-            : tok.progress < 105);
+          canMoveToken(tok, ludo.lastRoll, totalOuter);
 
         items.push({
           pid: p.id,
@@ -617,22 +749,28 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
         <div className="p-2 sm:p-2.5">
           {/* Backlit Dot-Matrix LCD Turn Strip */}
           {!ludo.winnerId && (
-            <div className="retro-lcd mb-2 flex items-center justify-between px-2.5 py-1 text-[11px]">
-              <span className="truncate font-pixel text-[10px] uppercase">
-                ► {activePlayer?.isBot ? 'CPU: ' : ''}
-                {(activePlayer?.name ?? '...').toUpperCase()} —{' '}
-                {isMyTurn
-                  ? ludo.mustSelectToken
-                    ? 'SELECT PAWN'
-                    : 'YOUR TURN'
-                  : activePlayer?.isBot
-                  ? ludo.mustSelectToken
-                    ? 'MOVING...'
-                    : 'ROLLING...'
-                  : 'WAIT'}
-              </span>
+            <div className="retro-lcd mb-2 flex items-center justify-between gap-2 px-2.5 py-1 text-[11px]">
+              {homeBonusBanner ? (
+                <span className="truncate font-pixel text-[10px] font-bold uppercase text-[#E5A93B]">
+                  ★ COIN HOME! BONUS ROLL GRANTED ★
+                </span>
+              ) : (
+                <span className="truncate font-pixel text-[10px] uppercase">
+                  ► {activePlayer?.isBot ? 'CPU: ' : ''}
+                  {(activePlayer?.name ?? '...').toUpperCase()} —{' '}
+                  {isMyTurn
+                    ? ludo.mustSelectToken
+                      ? 'SELECT PAWN'
+                      : 'YOUR TURN'
+                    : activePlayer?.isBot
+                    ? ludo.mustSelectToken
+                      ? 'MOVING...'
+                      : 'ROLLING...'
+                    : 'WAIT'}
+                </span>
+              )}
               {ludo.bonusRoll && (
-                <span className="font-pixel text-[9px] text-[#E5A93B]">BONUS</span>
+                <span className="shrink-0 font-pixel text-[9px] text-[#E5A93B]">BONUS</span>
               )}
             </div>
           )}
@@ -849,15 +987,12 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
 
             {/* Ghost Destination Preview Ring when hovering a movable pawn */}
             {hoveredPawn && ludo.mustSelectToken && (() => {
-              const roll = ludo.lastRoll;
-              let destProg = hoveredPawn.progress;
-              if (destProg === -1) {
-                destProg = 0;
-              } else if (destProg < totalOuter && destProg + roll >= totalOuter - 1) {
-                destProg = Math.min(105, 100 + (destProg + roll - (totalOuter - 1)));
-              } else {
-                destProg = Math.min(105, destProg + roll);
-              }
+              const destProg = computeTargetProgress(
+                hoveredPawn.progress,
+                ludo.lastRoll,
+                totalOuter
+              );
+              if (destProg === null) return null;
               const dest = getTokenCenter(hoveredPawn.armIdx, hoveredPawn.ti, destProg);
               const c = COLORS[hoveredPawn.armIdx % COLORS.length];
               return (
@@ -881,12 +1016,21 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
               const color = COLORS[item.armIdx % COLORS.length];
               const isHov =
                 hoveredPawn?.pid === item.pid && hoveredPawn?.ti === item.ti;
-              const liftY = item.clickable ? (isHov ? -8 : -4) : 0;
+              const isMidHop = Boolean(hopMid[`${item.pid}:${item.ti}`]);
+              const liftY = isMidHop ? -10 : item.clickable ? (isHov ? -8 : -4) : 0;
+              const hopScale = isMidHop ? 1.18 : 1;
+
+              const isDimmed =
+                isMyTurn &&
+                ludo.mustSelectToken &&
+                item.pid === sync.selfId &&
+                !item.clickable;
 
               return (
                 <g
                   key={`${item.pid}-${item.ti}`}
                   transform={`translate(${item.x}, ${item.y})`}
+                  opacity={isDimmed ? 0.45 : 1}
                   onMouseEnter={() => {
                     if (item.clickable) {
                       setHoveredPawn({
@@ -901,7 +1045,6 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                   onClick={() => {
                     if (item.clickable) {
                       setHoveredPawn(null);
-                      audioEngine.playPawnStep(item.ti);
                       sync.dispatchGameAction({
                         type: 'LUDO_MOVE_TOKEN',
                         playerId: sync.selfId,
@@ -911,16 +1054,21 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                   }}
                   className={item.clickable ? 'cursor-pointer' : ''}
                 >
-                  {/* Ground shadow (widens when floating) */}
+                  {/* Ground shadow (widens and darkens during hop arc) */}
                   <ellipse
                     cx="0"
                     cy="5"
-                    rx={item.clickable ? 14 : 12}
-                    ry={item.clickable ? 6 : 5}
-                    fill="rgba(0,0,0,0.72)"
+                    rx={isMidHop ? 16 : item.clickable ? 14 : 12}
+                    ry={isMidHop ? 7 : item.clickable ? 6 : 5}
+                    fill={isMidHop ? 'rgba(0,0,0,0.85)' : 'rgba(0,0,0,0.72)'}
                   />
 
-                  <g transform={`translate(0, ${liftY})`}>
+                  <g
+                    style={{
+                      transform: `translateY(${liftY}px) scale(${hopScale})`,
+                      transition: 'transform 62ms ease-out',
+                    }}
+                  >
                     {item.clickable && (
                       <>
                         <circle
@@ -999,7 +1147,7 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
         <TactileDice
           value={ludo.lastRoll}
           rolling={rolling}
-          canRoll={isMyTurn && !ludo.mustSelectToken}
+          canRoll={isMyTurn && !ludo.mustSelectToken && !isAnimating}
           onRoll={handleRoll}
           turnPlayerName={activePlayer?.name ?? 'Waiting'}
           bonusActive={ludo.bonusRoll}
