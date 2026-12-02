@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Plus } from 'lucide-react';
-import { Avatar } from '@/components/shell/Avatar';
+import { Avatar, MARVEL_AVATARS } from '@/components/shell/Avatar';
 import { GAMES } from '@/config/games';
 import { generateRoomCode } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
@@ -138,21 +138,26 @@ export default function LandingPage() {
               <div className="mt-1.5 grid grid-cols-4 gap-2 sm:grid-cols-8">
                 {AVATAR_IDS.map((id) => {
                   const selected = avatar === id;
+                  const label = MARVEL_AVATARS[id].name;
                   return (
                     <button
                       key={id}
                       type="button"
+                      title={label}
                       onClick={() => {
                         setAvatar(id);
                         audioEngine.playUiPop(480 + id * 45);
                       }}
-                      className={`flex items-center justify-center p-1.5 transition ${
+                      className={`flex flex-col items-center justify-center gap-1 p-1.5 transition ${
                         selected
                           ? 'retro-btn-active ring-1 ring-[#E5A93B]'
                           : 'retro-btn'
                       }`}
                     >
-                      <Avatar id={id} size={38} />
+                      <Avatar id={id} size={36} />
+                      <span className="w-full truncate text-center font-pixel text-[7px] uppercase text-[#C2C7D0]">
+                        {label.split(' ').pop()}
+                      </span>
                     </button>
                   );
                 })}

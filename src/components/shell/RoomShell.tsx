@@ -23,6 +23,7 @@ import { GAME_CATALOG, getGameById, type GameCatalogEntry } from '@/config/games
 import { generateRoomCode } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
 import { EmojiBurst } from './EmojiBurst';
+import { Avatar } from './Avatar';
 import { GameLibraryModal } from './GameLibraryModal';
 import { SnakesLadders } from '@/components/games/SnakesLadders';
 import { LudoBlitz } from '@/components/games/LudoBlitz';
@@ -38,7 +39,6 @@ interface RoomShellProps {
   sync: RoomSyncContext;
 }
 
-const PLAYER_PIGMENTS = ['#C93B3B', '#2E8B57', '#D99B26', '#2B6CB0', '#805AD5'];
 const QUICK_REACTIONS = ['NICE', 'UNLUCKY', 'WAIT', 'GG'];
 
 export function RoomShell({ sync }: RoomShellProps) {
@@ -382,10 +382,9 @@ export function RoomShell({ sync }: RoomShellProps) {
           </div>
 
           <div className="flex flex-row gap-1.5 lg:flex-col lg:p-2.5">
-            {sync.playerList.map((p, idx) => {
+            {sync.playerList.map((p) => {
               const isTurn = p.id === activeTurnId;
               const isRoomHost = p.id === sync.roomState.hostId;
-              const pigment = PLAYER_PIGMENTS[idx % PLAYER_PIGMENTS.length];
               return (
                 <div
                   key={p.id}
@@ -393,12 +392,7 @@ export function RoomShell({ sync }: RoomShellProps) {
                     isTurn ? 'retro-lcd' : 'retro-well'
                   }`}
                 >
-                  <div
-                    style={{ backgroundColor: pigment }}
-                    className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#0A0C0B] font-pixel text-[10px] font-bold text-[#14120E]"
-                  >
-                    {p.name.slice(0, 2).toUpperCase()}
-                  </div>
+                  <Avatar id={p.avatar} size={26} />
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
