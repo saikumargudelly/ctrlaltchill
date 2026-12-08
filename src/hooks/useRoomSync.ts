@@ -19,6 +19,7 @@ import {
   type SyncedRoomState,
 } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
+import { getActiveTurnIndex, togglePlayerReady } from '@/lib/roomHud';
 import type {
   ActiveGame,
   AvatarId,
@@ -366,6 +367,7 @@ function createInitialRoomState(selfId: string, activeGame: ActiveGame = 'snakes
   return {
     activeGame,
     hostId: selfId,
+    turnStartedAt: Date.now(),
     players: {},
     snakes: createInitialSnakesState(),
     ludo: createInitialLudoState(),
@@ -397,6 +399,7 @@ export interface RoomSyncContext {
   dispatchGameAction: (action: GameActionPayload) => void;
   subscribeGameAction: (handler: (action: GameActionPayload, senderPeerId: string) => void) => () => void;
   updateLocalProfile: (name: string, avatar: AvatarId) => void;
+  toggleReady: () => void;
   addBot: () => void;
   removeBot: (botId: string) => void;
 }
@@ -537,84 +540,83 @@ export function useRoomSync(
       actionListenersRef.current.forEach((fn) => fn(action, senderPeerId));
 
       setRoomState((prev) => {
+        const withTurnTimestamp = (candidate: RoomState): RoomState => {
+          if (candidate === prev) return candidate;
+          const turnChanged =
+            candidate.activeGame !== prev.activeGame ||
+            getActiveTurnIndex(candidate) !== getActiveTurnIndex(prev);
+          return turnChanged ? { ...candidate, turnStartedAt: Date.now() } : candidate;
+        };
+
         let next: RoomState = prev;
 
         switch (action.type) {
           case 'SWITCH_GAME': {
-            next = { ...prev, activeGame: action.game };
+            next = withTurnTimestamp({ ...prev, activeGame: action.game });
             break;
           }
           case 'SNAKES_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               snakes: action.snakes,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'LUDO_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               ludo: action.ludo,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'UNO_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               uno: action.uno,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'DOTS_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               dots: action.dots,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'C4_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               connect4: action.connect4,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'BINGO_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               bingo: action.bingo,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'SOS_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               sos: action.sos,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'DONKEY_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               donkey: action.donkey,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           case 'MAHA_SYNC': {
-            next = {
+            return withTurnTimestamp({
               ...prev,
               mahabharata: action.mahabharata,
               players: action.players ?? prev.players,
-            };
-            return next;
+            });
           }
           default:
             return prev;
@@ -1153,6 +1155,26 @@ export function useRoomSync(
     [isHostMode, broadcastPacket, broadcastState]
   );
 
+  const toggleReady = useCallback(() => {
+    const latestMe = stateRef.current.players[selfIdRef.current] ?? selfPlayerRef.current;
+    const updated: Player = togglePlayerReady(latestMe);
+    selfPlayerRef.current = updated;
+    setRoomState((prev) => {
+      const next = {
+        ...prev,
+        players: { ...prev.players, [updated.id]: updated },
+      };
+      if (isHostMode) {
+        queueMicrotask(() => broadcastState(next));
+      }
+      return next;
+    });
+    if (!isHostMode) {
+      broadcastPacket({ type: 'PROFILE_UPDATE', player: updated });
+    }
+    audioEngine.playUiPop(updated.ready ? 640 : 440);
+  }, [isHostMode, broadcastPacket, broadcastState]);
+
   const addBot = useCallback(() => {
     setRoomState((prev) => {
       if (!isHostMode && prev.hostId !== selfIdRef.current) return prev;
@@ -1216,6 +1238,7 @@ export function useRoomSync(
     dispatchGameAction,
     subscribeGameAction,
     updateLocalProfile,
+    toggleReady,
     addBot,
     removeBot,
   };

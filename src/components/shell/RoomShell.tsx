@@ -22,6 +22,11 @@ import type { RoomSyncContext } from '@/hooks/useRoomSync';
 import { GAME_CATALOG, getGameById, type GameCatalogEntry } from '@/config/games';
 import { generateRoomCode } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
+import {
+  TURN_DURATION_SECONDS,
+  computeRemainingTurnSeconds,
+  getActiveTurnIndex,
+} from '@/lib/roomHud';
 import { EmojiBurst } from './EmojiBurst';
 import { Avatar } from './Avatar';
 import { GameLibraryModal } from './GameLibraryModal';
@@ -49,6 +54,7 @@ export function RoomShell({ sync }: RoomShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [hasUnread, setHasUnread] = useState(false);
+  const [turnSecondsLeft, setTurnSecondsLeft] = useState(30);
   const [playerBadges, setPlayerBadges] = useState<Record<string, { label: string; id: string }>>({});
   const seenReactionIdsRef = useRef<Set<string>>(new Set());
   const prevMsgCountRef = useRef<number>(sync.messages.length);
@@ -119,23 +125,7 @@ export function RoomShell({ sync }: RoomShellProps) {
     setChatInput('');
   };
 
-  const activeTurnIdx =
-    sync.roomState.activeGame === 'snakes'
-      ? sync.roomState.snakes.turnIndex
-      : sync.roomState.activeGame === 'ludo'
-      ? sync.roomState.ludo.turnIndex
-      : sync.roomState.activeGame === 'uno'
-      ? sync.roomState.uno.turnIndex
-      : sync.roomState.activeGame === 'dots'
-      ? sync.roomState.dots.turnIndex
-      : sync.roomState.activeGame === 'bingo'
-      ? sync.roomState.bingo.turnIndex
-      : sync.roomState.activeGame === 'sos'
-      ? sync.roomState.sos.turnIndex
-      : sync.roomState.activeGame === 'mahabharata' &&
-        sync.roomState.mahabharata.phase === 'passing'
-      ? sync.roomState.mahabharata.turnIndex
-      : -1;
+  const activeTurnIdx = getActiveTurnIndex(sync.roomState);
   const activeTurnId =
     sync.roomState.activeGame === 'donkey'
       ? sync.roomState.donkey.phase === 'playing' && sync.roomState.donkey.turnOrder.length > 0
@@ -149,6 +139,53 @@ export function RoomShell({ sync }: RoomShellProps) {
 
   const activeCartridge = getGameById(sync.roomState.activeGame);
   const activeCartIdx = GAME_CATALOG.findIndex((g) => g.id === activeCartridge.id);
+  const activeTurnPlayer = sync.playerList.find((p) => p.id === activeTurnId);
+  const localPlayer = sync.playerList.find((p) => p.id === sync.selfId);
+  const isLocalReady = Boolean(localPlayer?.ready);
+
+  // Synced 30s Active Turn Countdown Indicator anchored to roomState.turnStartedAt
+  useEffect(() => {
+    const update = () => {
+      setTurnSecondsLeft(computeRemainingTurnSeconds(sync.roomState.turnStartedAt));
+    };
+    update();
+    if (!activeTurnId) return;
+    const iv = setInterval(update, 500);
+    return () => clearInterval(iv);
+  }, [activeTurnId, sync.roomState.turnStartedAt]);
+
+  const { isHost, toggleReady, dispatchGameAction } = sync;
+
+  // Keyboard shortcuts: Alt+G (Game Library), Alt+R (Ready), Alt+[ / Alt+] (Host switch)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement) {
+        const tag = e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable) {
+          return;
+        }
+      }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+
+      if (e.code === 'KeyG') {
+        e.preventDefault();
+        setLibraryOpen((o) => !o);
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        toggleReady();
+      } else if (e.code === 'BracketLeft' && isHost) {
+        e.preventDefault();
+        const prevIdx = (activeCartIdx - 1 + GAME_CATALOG.length) % GAME_CATALOG.length;
+        dispatchGameAction({ type: 'SWITCH_GAME', game: GAME_CATALOG[prevIdx].id });
+      } else if (e.code === 'BracketRight' && isHost) {
+        e.preventDefault();
+        const nextIdx = (activeCartIdx + 1) % GAME_CATALOG.length;
+        dispatchGameAction({ type: 'SWITCH_GAME', game: GAME_CATALOG[nextIdx].id });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeCartIdx, isHost, toggleReady, dispatchGameAction]);
 
   const stepCartridge = (dir: -1 | 1) => {
     if (!sync.isHost) return;
@@ -410,7 +447,17 @@ export function RoomShell({ sync }: RoomShellProps) {
                     </div>
                     <div className="flex items-center gap-2 text-[10px] opacity-80">
                       <span className="font-mono">{p.score} PTS</span>
-                      {p.isBot && <span className="font-pixel text-[8px]">CPU</span>}
+                      {p.isBot ? (
+                        <span className="font-pixel text-[8px] text-[#9BB7D4]">CPU</span>
+                      ) : (
+                        <span
+                          className={`font-pixel text-[8px] ${
+                            p.ready ? 'text-[#8CE070]' : 'text-[#E5A93B]'
+                          }`}
+                        >
+                          {p.ready ? 'READY' : 'WAIT'}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -465,6 +512,71 @@ export function RoomShell({ sync }: RoomShellProps) {
 
         {/* Center Stage */}
         <main className="relative min-w-0 flex-1 overflow-y-auto p-2.5 pb-4 sm:p-4 sm:pb-6 lg:px-6 lg:py-4">
+          {/* Live Turn & Readiness HUD */}
+          <div className="retro-panel mb-3 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+            <div className="flex min-w-0 items-center gap-2" aria-live="polite">
+              {activeTurnPlayer ? (
+                <>
+                  <Avatar id={activeTurnPlayer.avatar} size={22} />
+                  <span className="truncate font-pixel text-[9px] uppercase text-[#8CE070]">
+                    {activeTurnPlayer.id === sync.selfId
+                      ? 'YOUR TURN'
+                      : `${activeTurnPlayer.name}'S TURN`}
+                  </span>
+                </>
+              ) : (
+                <span className="font-pixel text-[9px] uppercase text-[#9DA5B4]">
+                  {activeCartridge.code} • {activeCartridge.title}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {activeTurnPlayer && (
+                <div className="flex items-center gap-1.5">
+                  <div className="h-2 w-16 overflow-hidden border border-[#101216] bg-[#121513] sm:w-24">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        turnSecondsLeft <= 5
+                          ? 'bg-[#E85656]'
+                          : turnSecondsLeft <= 10
+                          ? 'bg-[#E5A93B]'
+                          : 'bg-[#8CE070]'
+                      }`}
+                      style={{ width: `${(turnSecondsLeft / TURN_DURATION_SECONDS) * 100}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`font-mono text-[10px] font-bold ${
+                      turnSecondsLeft <= 5
+                        ? 'text-[#E85656]'
+                        : turnSecondsLeft <= 10
+                        ? 'text-[#E5A93B]'
+                        : 'text-[#8CE070]'
+                    }`}
+                  >
+                    00:{String(turnSecondsLeft).padStart(2, '0')}
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={sync.toggleReady}
+                aria-pressed={isLocalReady}
+                aria-label={isLocalReady ? 'Mark as waiting' : 'Mark as ready'}
+                title="Toggle readiness (Alt+R)"
+                className={`px-2 py-0.5 font-pixel text-[8px] uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A93B] ${
+                  isLocalReady
+                    ? 'retro-lcd text-[#8CE070]'
+                    : 'retro-btn text-[#E5A93B]'
+                }`}
+              >
+                {isLocalReady ? 'READY ✓' : 'MARK READY'}
+              </button>
+            </div>
+          </div>
+
           {!sync.isHost && sync.connectionStatus === 'connecting' && (
             <div className="retro-lcd mb-3 flex items-center justify-between gap-2 px-3 py-2 font-mono text-xs text-[#E5A93B]">
               <span>CONNECTING TO HOST [{sync.roomCode}]...</span>

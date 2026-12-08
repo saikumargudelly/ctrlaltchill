@@ -18,6 +18,7 @@ export interface Player {
   joinedAt: number;
   score: number;
   isBot?: boolean;
+  ready?: boolean;
 }
 
 export interface ChatMessage {
@@ -250,6 +251,7 @@ export interface MahabharataState {
 export interface RoomState {
   activeGame: ActiveGame;
   hostId: string;
+  turnStartedAt?: number;
   players: Record<string, Player>;
   snakes: SnakesState;
   ludo: LudoState;
