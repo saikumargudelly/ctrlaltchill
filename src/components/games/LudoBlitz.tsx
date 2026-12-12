@@ -182,13 +182,16 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
   const lastAnimatedProgRef = useRef<Record<string, number>>({});
   const animTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const overshootPassPendingRef = useRef(false);
+  const consecutiveSixesRef = useRef<Record<string, number>>({});
 
-  const isFivePlayer = sync.playerList.length >= 5;
-  const totalOuter = isFivePlayer ? 60 : 52;
+  const activeLudoPlayers = sync.playerList.slice(0, 4);
+  const spectatingPlayers = sync.playerList.slice(4);
+  const isFivePlayer = false;
+  const totalOuter = 52;
   const tokenCount = ludo.tokenCount ?? 4;
   const isAnimating = Object.keys(animatingKeys).length > 0;
 
-  const activePlayer = sync.playerList[ludo.turnIndex % Math.max(1, sync.playerList.length)];
+  const activePlayer = activeLudoPlayers[ludo.turnIndex % Math.max(1, activeLudoPlayers.length)];
   const activePlayerId = activePlayer?.id;
   const activePlayerIsBot = Boolean(activePlayer?.isBot);
   const isMyTurn = activePlayerId === sync.selfId && !ludo.winnerId;
@@ -421,13 +424,37 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
 
       if (action.type === 'LUDO_ROLL') {
         if (cur.winnerId || cur.mustSelectToken || overshootPassPendingRef.current) return;
-        const expected = players[cur.turnIndex % players.length];
+        const activePlayers = players.slice(0, 4);
+        const expected = activePlayers[cur.turnIndex % activePlayers.length];
         if (!expected || expected.id !== action.playerId) return;
 
         const tokensMap = ensureTokens(cur.tokens);
         const myTokens = tokensMap[action.playerId];
         const allInYard = myTokens.every((t) => t.progress === -1);
         const roll = rollFairDice(`ludo:${action.playerId}`, { allInYard });
+
+        // Three consecutive 6s forfeits the turn
+        const prevSixes = consecutiveSixesRef.current[action.playerId] ?? 0;
+        if (roll === 6 && prevSixes >= 2) {
+          consecutiveSixesRef.current[action.playerId] = 0;
+          sync.dispatchGameAction({
+            type: 'LUDO_SYNC',
+            ludo: {
+              ...cur,
+              tokens: tokensMap,
+              lastRoll: roll,
+              mustSelectToken: false,
+              bonusRoll: false,
+              turnIndex: (cur.turnIndex + 1) % activePlayers.length,
+              log: [
+                ...cur.log.slice(-12),
+                `${expected.name} rolled three 6s — turn forfeited!`,
+              ],
+            },
+          });
+          return;
+        }
+        consecutiveSixesRef.current[action.playerId] = roll === 6 ? prevSixes + 1 : 0;
         const validIndices = getValidMoves(myTokens, roll, nOuter);
 
         if (validIndices.length === 0) {
@@ -769,9 +796,16 @@ export function LudoBlitz({ sync }: LudoBlitzProps) {
                     : 'WAIT'}
                 </span>
               )}
-              {ludo.bonusRoll && (
-                <span className="shrink-0 font-pixel text-[9px] text-[#E5A93B]">BONUS</span>
-              )}
+              <div className="flex shrink-0 items-center gap-1.5">
+                {spectatingPlayers.length > 0 && (
+                  <span className="border border-[#3A404D] bg-[#181A1F] px-1.5 py-0.5 font-pixel text-[8px] text-[#9DA5B4]">
+                    SPECTATING: {spectatingPlayers.map((sp) => sp.name).join(', ')}
+                  </span>
+                )}
+                {ludo.bonusRoll && (
+                  <span className="font-pixel text-[9px] text-[#E5A93B]">BONUS</span>
+                )}
+              </div>
             </div>
           )}
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
@@ -10,6 +11,7 @@ import {
   ChevronRight,
   Copy,
   Crown,
+  HelpCircle,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -19,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type { RoomSyncContext } from '@/hooks/useRoomSync';
-import { GAME_CATALOG, getGameById, type GameCatalogEntry } from '@/config/games';
+import { GAME_CATALOG, GAME_QUICK_RULES, getGameById, type GameCatalogEntry } from '@/config/games';
 import { generateRoomCode } from '@/lib/webrtc';
 import { audioEngine } from '@/lib/audio';
 import {
@@ -30,15 +32,48 @@ import {
 import { EmojiBurst } from './EmojiBurst';
 import { Avatar } from './Avatar';
 import { GameLibraryModal } from './GameLibraryModal';
-import { SnakesLadders } from '@/components/games/SnakesLadders';
-import { LudoBlitz } from '@/components/games/LudoBlitz';
-import { UnoBlitz } from '@/components/games/UnoBlitz';
-import { DotsBoxes } from '@/components/games/DotsBoxes';
-import { ConnectFourSprint } from '@/components/games/ConnectFourSprint';
-import { NotebookBingo } from '@/components/games/NotebookBingo';
-import { SosGame } from '@/components/games/SosGame';
-import { DonkeyCards } from '@/components/games/DonkeyCards';
-import { MahabharataChits } from '@/components/games/MahabharataChits';
+const CartridgeLoading = () => (
+  <div className="retro-lcd mx-auto my-8 max-w-md px-4 py-3 text-center font-pixel text-[10px] uppercase text-[#8CE070]">
+    LOADING CARTRIDGE...
+  </div>
+);
+
+const SnakesLadders = dynamic(
+  () => import('@/components/games/SnakesLadders').then((m) => m.SnakesLadders),
+  { ssr: false, loading: CartridgeLoading }
+);
+const LudoBlitz = dynamic(
+  () => import('@/components/games/LudoBlitz').then((m) => m.LudoBlitz),
+  { ssr: false, loading: CartridgeLoading }
+);
+const UnoBlitz = dynamic(
+  () => import('@/components/games/UnoBlitz').then((m) => m.UnoBlitz),
+  { ssr: false, loading: CartridgeLoading }
+);
+const DotsBoxes = dynamic(
+  () => import('@/components/games/DotsBoxes').then((m) => m.DotsBoxes),
+  { ssr: false, loading: CartridgeLoading }
+);
+const ConnectFourSprint = dynamic(
+  () => import('@/components/games/ConnectFourSprint').then((m) => m.ConnectFourSprint),
+  { ssr: false, loading: CartridgeLoading }
+);
+const NotebookBingo = dynamic(
+  () => import('@/components/games/NotebookBingo').then((m) => m.NotebookBingo),
+  { ssr: false, loading: CartridgeLoading }
+);
+const SosGame = dynamic(
+  () => import('@/components/games/SosGame').then((m) => m.SosGame),
+  { ssr: false, loading: CartridgeLoading }
+);
+const DonkeyCards = dynamic(
+  () => import('@/components/games/DonkeyCards').then((m) => m.DonkeyCards),
+  { ssr: false, loading: CartridgeLoading }
+);
+const MahabharataChits = dynamic(
+  () => import('@/components/games/MahabharataChits').then((m) => m.MahabharataChits),
+  { ssr: false, loading: CartridgeLoading }
+);
 
 interface RoomShellProps {
   sync: RoomSyncContext;
@@ -53,6 +88,9 @@ export function RoomShell({ sync }: RoomShellProps) {
   const [muted, setMuted] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [exitConfirm, setExitConfirm] = useState(false);
+  const [toastNotice, setToastNotice] = useState<string | null>(null);
   const [hasUnread, setHasUnread] = useState(false);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState(30);
   const [playerBadges, setPlayerBadges] = useState<Record<string, { label: string; id: string }>>({});
@@ -88,8 +126,21 @@ export function RoomShell({ sync }: RoomShellProps) {
   }, [sync.reactions]);
 
   const copyCode = async () => {
+    const inviteUrl = `${window.location.origin}/room/${sync.roomCode}`;
     try {
-      const inviteUrl = `${window.location.origin}/room/${sync.roomCode}`;
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: `Join CtrlAltChill Room ${sync.roomCode}`,
+          text: `Join my tabletop room (${sync.roomCode}) on CtrlAltChill!`,
+          url: inviteUrl,
+        });
+        audioEngine.playUiPop(660);
+        return;
+      }
+    } catch {
+      // User cancelled share or share unavailable — fall back to clipboard
+    }
+    try {
       await navigator.clipboard.writeText(inviteUrl);
       setCopied(true);
       audioEngine.playUiPop(660);
@@ -317,14 +368,32 @@ export function RoomShell({ sync }: RoomShellProps) {
           <button
             onClick={copyCode}
             className="retro-btn flex h-7 items-center gap-1 px-1.5 font-mono text-[11px] font-semibold text-[#E6E8EC] sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs"
-            title="Copy room invite link"
+            title="Share or copy room invite link"
           >
             <span>{sync.roomCode}</span>
             {copied ? (
-              <Check className="h-3 w-3 text-[#8CE070] sm:h-3.5 sm:w-3.5" />
+              <span className="flex items-center gap-0.5 font-pixel text-[8px] text-[#8CE070]">
+                <Check className="h-3 w-3" />
+                <span className="hidden sm:inline">COPIED!</span>
+              </span>
             ) : (
               <Copy className="h-3 w-3 text-[#9DA5B4] sm:h-3.5 sm:w-3.5" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiPop(560);
+              setRulesOpen((o) => !o);
+            }}
+            className={`flex h-7 w-7 items-center justify-center sm:h-8 sm:w-8 ${
+              rulesOpen ? 'retro-btn-active text-[#E5A93B]' : 'retro-btn text-[#C2C7D0]'
+            }`}
+            title="Quick Rules"
+            aria-label="Toggle quick rules"
+          >
+            <HelpCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
 
           <button
@@ -337,6 +406,28 @@ export function RoomShell({ sync }: RoomShellProps) {
             ) : (
               <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!exitConfirm) {
+                setExitConfirm(true);
+                audioEngine.playUiPop(500);
+                setTimeout(() => setExitConfirm(false), 3000);
+              } else {
+                audioEngine.playUiPop(380);
+                void sync.leaveRoom();
+              }
+            }}
+            className={`flex h-7 items-center px-1.5 font-pixel text-[8px] uppercase sm:h-8 sm:px-2 sm:text-[9px] ${
+              exitConfirm
+                ? 'retro-btn-amber font-bold text-[#14120E]'
+                : 'retro-btn text-[#E85656]'
+            }`}
+            title="Leave room"
+          >
+            {exitConfirm ? 'CONFIRM?' : 'EXIT'}
           </button>
 
           <button
@@ -461,14 +552,20 @@ export function RoomShell({ sync }: RoomShellProps) {
                     </div>
                   </div>
 
-                  {sync.isHost && p.isBot && (
+                  {sync.isHost && p.id !== sync.selfId && (
                     <button
-                      onClick={() => sync.removeBot(p.id)}
-                      className="p-0.5 text-[#9DA5B4] hover:text-[#E6E8EC]"
-                      title="Remove bot"
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiPop(420);
+                        setToastNotice(`REMOVED ${p.name.toUpperCase()}`);
+                        setTimeout(() => setToastNotice(null), 2500);
+                        void sync.kickPlayer(p.id);
+                      }}
+                      className="retro-btn flex h-5 w-5 shrink-0 items-center justify-center text-[#9DA5B4] hover:text-[#E85656]"
+                      title={`Remove ${p.name}`}
                       aria-label={`Remove ${p.name}`}
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3 w-3" />
                     </button>
                   )}
                 </div>
@@ -513,16 +610,24 @@ export function RoomShell({ sync }: RoomShellProps) {
         {/* Center Stage */}
         <main className="relative min-w-0 flex-1 overflow-y-auto p-2.5 pb-4 sm:p-4 sm:pb-6 lg:px-6 lg:py-4">
           {/* Live Turn & Readiness HUD */}
-          <div className="retro-panel mb-3 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+          <div
+            className={`retro-panel mb-3 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 ${
+              activeTurnPlayer?.id === sync.selfId ? 'border-[#8CE070]' : ''
+            }`}
+          >
             <div className="flex min-w-0 items-center gap-2" aria-live="polite">
               {activeTurnPlayer ? (
                 <>
                   <Avatar id={activeTurnPlayer.avatar} size={22} />
-                  <span className="truncate font-pixel text-[9px] uppercase text-[#8CE070]">
-                    {activeTurnPlayer.id === sync.selfId
-                      ? 'YOUR TURN'
-                      : `${activeTurnPlayer.name}'S TURN`}
-                  </span>
+                  {activeTurnPlayer.id === sync.selfId ? (
+                    <span className="truncate font-pixel text-[9px] font-bold uppercase text-[#8CE070]">
+                      ● YOUR TURN
+                    </span>
+                  ) : (
+                    <span className="truncate font-pixel text-[9px] uppercase text-[#E5A93B]">
+                      ⏳ WAITING: {activeTurnPlayer.name}
+                    </span>
+                  )}
                 </>
               ) : (
                 <span className="font-pixel text-[9px] uppercase text-[#9DA5B4]">
@@ -576,6 +681,40 @@ export function RoomShell({ sync }: RoomShellProps) {
               </button>
             </div>
           </div>
+
+          {sync.kickedNotice && (
+            <div className="retro-lcd mb-3 border-[#E85656] px-3 py-2 font-pixel text-[10px] uppercase text-[#E85656]">
+              ⚠ {sync.kickedNotice} — REDIRECTING...
+            </div>
+          )}
+
+          {toastNotice && (
+            <div className="retro-lcd mb-3 border-[#E5A93B] px-3 py-1.5 font-pixel text-[9px] uppercase text-[#E5A93B]">
+              ● {toastNotice}
+            </div>
+          )}
+
+          {rulesOpen && (
+            <div className="retro-lcd mb-3 space-y-1.5 border-[#E5A93B] p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-pixel text-[9px] uppercase text-[#E5A93B]">
+                  {activeCartridge.code} — {activeCartridge.title} RULES
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRulesOpen(false)}
+                  className="font-pixel text-[9px] text-[#9DA5B4] hover:text-[#E6E8EC]"
+                >
+                  [X]
+                </button>
+              </div>
+              <ul className="list-disc space-y-1 pl-4 font-mono text-[11px] text-[#8CE070]">
+                {GAME_QUICK_RULES[activeCartridge.id].map((rule) => (
+                  <li key={rule}>{rule}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {!sync.isHost && sync.connectionStatus === 'connecting' && (
             <div className="retro-lcd mb-3 flex items-center justify-between gap-2 px-3 py-2 font-mono text-xs text-[#E5A93B]">

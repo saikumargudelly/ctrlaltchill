@@ -108,6 +108,54 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
 
 export const GAMES = GAME_CATALOG;
 
+export const GAME_QUICK_RULES: Record<ActiveGame, [string, string, string]> = {
+  snakes: [
+    'Roll dice to climb 1 → 100 along the zig-zag board.',
+    'Ladders boost you up; snakes slide you down. 6 grants a bonus roll (3 sixes forfeit).',
+    'Exact roll required to land on 100 — overshoots hold your square.',
+  ],
+  ludo: [
+    'Roll a 6 to deploy a pawn from Yard onto your colored start square.',
+    '8 ★ star/start squares are safe. Capturing an opponent or reaching Home grants +1 bonus roll.',
+    'Exact dice count required to enter Home (step 57).',
+  ],
+  uno: [
+    'Match the top discard card by color, number, or symbol (or play a Wild).',
+    'In 2P mode, Reverse acts as Skip. +2 and +4 stack penalties onto the next player.',
+    'First player to empty their hand wins immediately!',
+  ],
+  dots: [
+    'Click any unclaimed edge between dots to draw a line.',
+    'Completing the 4th side of a box claims it (+1 pt) and grants an immediate bonus turn.',
+    'Most claimed boxes when the grid is full wins.',
+  ],
+  connect4: [
+    'Take turns dropping colored discs into any open column.',
+    'Discs fall to the lowest available row under gravity.',
+    'First player to connect 4 discs horizontally, vertically, or diagonally wins!',
+  ],
+  bingo: [
+    'Take turns calling any uncalled number (1–25) — it marks across all boards.',
+    'Complete 5 horizontal, vertical, or diagonal lines to cut B-I-N-G-O.',
+    'First player to complete 5 lines wins the round!',
+  ],
+  sos: [
+    'Select [S] or [O] and stamp any empty cell on the grid.',
+    'Forming S-O-S in any of the 8 directions scores +1 pt and grants a bonus turn.',
+    'Highest score when the grid is full wins.',
+  ],
+  donkey: [
+    'Ace of Spades (♠A) leads Trick 1. You must follow the led suit if you hold it.',
+    'Playing off-suit triggers THULLA! The highest led-suit player picks up the trick.',
+    'Empty your hand to become SAFE — the last player holding cards is the DONKEY.',
+  ],
+  mahabharata: [
+    'Pass 1 unwanted chit clockwise each turn to collect a full set of matching warrior chits.',
+    'The moment you hold a full set, hit [SLAM TO CENTER!] to start the reflex race.',
+    'Remaining players race to slam their chits for 2nd–5th place points!',
+  ],
+};
+
 export function getGameById(id: ActiveGame): GameCatalogEntry {
   return GAME_CATALOG.find((g) => g.id === id) ?? GAME_CATALOG[0];
 }

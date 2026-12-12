@@ -124,21 +124,29 @@ function findMatchedWarrior(
   return null;
 }
 
-function pickBotPassIndex(hand: MahabharataWarrior[]): number {
+function pickBotPassIndex(
+  hand: MahabharataWarrior[],
+  lastReceived?: MahabharataWarrior
+): number {
   const counts: Partial<Record<MahabharataWarrior, number>> = {};
   hand.forEach((w) => {
     counts[w] = (counts[w] ?? 0) + 1;
   });
   const warriors = Object.keys(counts) as MahabharataWarrior[];
-  const minCount = Math.min(...warriors.map((w) => counts[w] ?? 1));
-  const lowestTied = warriors.filter((w) => (counts[w] ?? 1) === minCount);
-  const chosenWarrior = lowestTied[Math.floor(Math.random() * lowestTied.length)];
+  const maxCount = Math.max(...warriors.map((w) => counts[w] ?? 1));
+  const topTied = warriors.filter((w) => (counts[w] ?? 1) === maxCount);
+  const target = topTied[Math.floor(Math.random() * topTied.length)];
 
-  const matchingIndices = hand
-    .map((w, idx) => (w === chosenWarrior ? idx : -1))
+  const oddIndices = hand
+    .map((w, idx) => (w !== target ? idx : -1))
     .filter((idx) => idx !== -1);
-  if (matchingIndices.length > 0) {
-    return matchingIndices[Math.floor(Math.random() * matchingIndices.length)];
+
+  if (oddIndices.length > 0) {
+    const nonEchoIndices = lastReceived
+      ? oddIndices.filter((idx) => hand[idx] !== lastReceived)
+      : oddIndices;
+    const pool = nonEchoIndices.length > 0 ? nonEchoIndices : oddIndices;
+    return pool[Math.floor(Math.random() * pool.length)];
   }
   return Math.floor(Math.random() * hand.length);
 }
@@ -151,6 +159,7 @@ export function MahabharataChits({ sync }: MahabharataChitsProps) {
   syncRef.current = sync;
 
   const [selectedChitIdx, setSelectedChitIdx] = useState<number | null>(null);
+  const lastReceivedRef = useRef<Record<string, MahabharataWarrior>>({});
 
   const activePlayers = useMemo(() => sync.playerList.slice(0, 5), [sync.playerList]);
   const chitsPerSet: 4 | 5 | 6 = maha.chitsPerSet ?? 4;
@@ -200,11 +209,15 @@ export function MahabharataChits({ sync }: MahabharataChitsProps) {
     }
   }, [sync.isHost, sync.playerList.length, sync]);
 
-  // Auto-deal chits on Host once >= 4 participants are present (or re-deal if new player joined before any slam)
+  // Auto-deal chits on Host once >= 4 participants are present (or re-deal on any roster mismatch before slam)
   useEffect(() => {
     if (!sync.isHost || !hasEnoughPlayers) return;
-    const missingHand = activePlayers.some((p) => (maha.hands[p.id]?.length ?? 0) === 0);
-    if (hasHandsDealt && !missingHand) return;
+    const handKeys = Object.keys(maha.hands);
+    const rosterMismatch =
+      handKeys.length !== activePlayers.length ||
+      activePlayers.some((p) => !maha.hands[p.id] || maha.hands[p.id].length === 0) ||
+      handKeys.some((id) => !activePlayers.some((p) => p.id === id));
+    if (!rosterMismatch) return;
     if (maha.phase === 'passing' && maha.slamOrder.length > 0) return;
 
     const ids = activePlayers.map((p) => p.id);
@@ -248,7 +261,7 @@ export function MahabharataChits({ sync }: MahabharataChitsProps) {
       const passTimer = setTimeout(() => {
         const curHand = stateRef.current.mahabharata.hands[activePasserId] ?? [];
         if (curHand.length === 0) return;
-        const idx = pickBotPassIndex(curHand);
+        const idx = pickBotPassIndex(curHand, lastReceivedRef.current[activePasserId]);
         syncRef.current.dispatchGameAction({
           type: 'MAHA_PASS',
           playerId: activePasserId,
@@ -379,6 +392,7 @@ export function MahabharataChits({ sync }: MahabharataChitsProps) {
 
         const nextIdx = (cur.turnIndex + 1) % eligible.length;
         const receiver = eligible[nextIdx];
+        lastReceivedRef.current[receiver.id] = passedChit;
         const receiverHand = [...(cur.hands[receiver.id] ?? []), passedChit];
 
         const nextHands = {

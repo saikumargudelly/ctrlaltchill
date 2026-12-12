@@ -22,9 +22,11 @@ export interface InboxItem {
 
 export interface RoomGetResponse {
   exists: boolean;
+  unchanged?: boolean;
+  kicked?: boolean;
   version: number;
   state: SyncedRoomState | null;
-  inbox: InboxItem[];
+  inbox?: InboxItem[];
   hostAlive: boolean;
 }
 
@@ -93,17 +95,93 @@ export function createRoomBroadcastChannel(roomCode: string): BroadcastChannel |
   }
 }
 
-export async function fetchRoomSnapshot(roomCode: string): Promise<RoomGetResponse | null> {
+export async function fetchRoomSnapshot(
+  roomCode: string,
+  sinceVersion = 0,
+  lastInboxId = '',
+  signal?: AbortSignal,
+  playerId = ''
+): Promise<RoomGetResponse | null> {
   const code = normalizeRoomCode(roomCode);
   try {
-    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+    const params = new URLSearchParams();
+    if (sinceVersion > 0) params.set('sinceVersion', String(sinceVersion));
+    if (lastInboxId) params.set('lastInboxId', lastInboxId);
+    if (playerId) params.set('playerId', playerId);
+    const qs = params.toString();
+    const url = `/api/room/${encodeURIComponent(code)}${qs ? `?${qs}` : ''}`;
+    const res = await fetch(url, {
       method: 'GET',
       cache: 'no-store',
+      signal,
     });
     if (!res.ok) return null;
     return (await res.json()) as RoomGetResponse;
   } catch {
     return null;
+  }
+}
+
+export async function postLeaveRoom(
+  roomCode: string,
+  playerId: string
+): Promise<{ ok: boolean; deleted?: boolean }> {
+  const code = normalizeRoomCode(roomCode);
+  try {
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'LEAVE_ROOM', playerId }),
+      keepalive: true,
+      cache: 'no-store',
+    });
+    if (!res.ok) return { ok: false };
+    return (await res.json()) as { ok: boolean; deleted?: boolean };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function postKickPlayer(
+  roomCode: string,
+  hostId: string,
+  targetPlayerId: string
+): Promise<{ ok: boolean; version?: number; state?: SyncedRoomState | null }> {
+  const code = normalizeRoomCode(roomCode);
+  try {
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'KICK_PLAYER',
+        hostId,
+        targetPlayerId,
+      }),
+      cache: 'no-store',
+    });
+    if (!res.ok) return { ok: false };
+    return (await res.json()) as {
+      ok: boolean;
+      version?: number;
+      state?: SyncedRoomState | null;
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function postHostHeartbeat(roomCode: string): Promise<{ ok: boolean }> {
+  const code = normalizeRoomCode(roomCode);
+  try {
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'HEARTBEAT' }),
+      cache: 'no-store',
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
   }
 }
 

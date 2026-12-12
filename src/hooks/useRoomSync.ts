@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   createMessageId,
   createRoomBroadcastChannel,
@@ -10,7 +11,10 @@ import {
   normalizeRoomCode,
   postClaimHost,
   postGuestAction,
+  postHostHeartbeat,
   postHostSync,
+  postKickPlayer,
+  postLeaveRoom,
   type ConnectionStatus,
   type InboxItem,
   type RoomPacket,
@@ -387,8 +391,11 @@ export interface RoomSyncContext {
   isConnected: boolean;
   connectionStatus: ConnectionStatus;
   signalingStatus: SignalingStatus;
+  kickedNotice: string | null;
   retryConnection: () => void;
   claimHost: () => void;
+  leaveRoom: () => Promise<void>;
+  kickPlayer: (targetId: string) => Promise<void>;
   isHost: boolean;
   roomState: RoomState;
   playerList: Player[];
@@ -411,6 +418,7 @@ export function useRoomSync(
   isCreator = false,
   initialGame: ActiveGame = 'snakes'
 ): RoomSyncContext {
+  const router = useRouter();
   const normalizedCode = normalizeRoomCode(roomCode);
   const hostPeerId = useMemo(() => getHostPeerId(normalizedCode), [normalizedCode]);
 
@@ -420,6 +428,7 @@ export function useRoomSync(
   );
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [signalingStatus, setSignalingStatus] = useState<SignalingStatus>('retrying');
+  const [kickedNotice, setKickedNotice] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [roomState, setRoomState] = useState<RoomState>(() =>
     createInitialRoomState(hostPeerId, initialGame)
@@ -444,6 +453,11 @@ export function useRoomSync(
   const processedInboxIdsRef = useRef<Set<string>>(new Set());
   const removedPlayerIdsRef = useRef<Set<string>>(new Set());
   const localVersionRef = useRef<number>(0);
+  const lastInboxIdRef = useRef<string>('');
+  const pendingPostCountRef = useRef<number>(0);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const isPollingRef = useRef<boolean>(false);
+  const isExitingRef = useRef<boolean>(false);
   const lastHostSyncAtRef = useRef<number>(0);
   const hostReadyRef = useRef<boolean>(false);
   const stateRef = useRef<RoomState>(roomState);
@@ -487,7 +501,18 @@ export function useRoomSync(
         // Ignore BroadcastChannel errors
       }
       if (!isHostMode && body.type !== 'ROOM_STATE_SYNC') {
-        void postGuestAction(normalizedCode, selfIdRef.current, body);
+        lastActivityAtRef.current = Date.now();
+        pendingPostCountRef.current += 1;
+        void postGuestAction(normalizedCode, selfIdRef.current, body)
+          .then((res) => {
+            if (res.ok && typeof res.version === 'number') {
+              localVersionRef.current = Math.max(localVersionRef.current, res.version);
+              lastActivityAtRef.current = Date.now();
+            }
+          })
+          .finally(() => {
+            pendingPostCountRef.current = Math.max(0, pendingPostCountRef.current - 1);
+          });
       }
     },
     [isHostMode, normalizedCode, markMessageSeen]
@@ -498,16 +523,26 @@ export function useRoomSync(
       if (!isHostMode) return;
       const synced: SyncedRoomState = {
         ...next,
-        chatMessages: messagesRef.current.slice(-60),
+        chatMessages: messagesRef.current.slice(-50),
       };
       broadcastPacket({ type: 'ROOM_STATE_SYNC', state: synced });
       lastHostSyncAtRef.current = Date.now();
+      lastActivityAtRef.current = Date.now();
+      pendingPostCountRef.current += 1;
       void postHostSync(
         normalizedCode,
         selfIdRef.current,
         synced,
         Array.from(removedPlayerIdsRef.current)
-      );
+      )
+        .then((res) => {
+          if (res.ok && typeof res.version === 'number') {
+            localVersionRef.current = Math.max(localVersionRef.current, res.version);
+          }
+        })
+        .finally(() => {
+          pendingPostCountRef.current = Math.max(0, pendingPostCountRef.current - 1);
+        });
     },
     [isHostMode, normalizedCode, broadcastPacket]
   );
@@ -552,7 +587,31 @@ export function useRoomSync(
 
         switch (action.type) {
           case 'SWITCH_GAME': {
-            next = withTurnTimestamp({ ...prev, activeGame: action.game });
+            const resetPatch: Partial<RoomState> =
+              action.game === 'snakes'
+                ? { snakes: createInitialSnakesState() }
+                : action.game === 'ludo'
+                ? { ludo: createInitialLudoState(prev.ludo.tokenCount) }
+                : action.game === 'uno'
+                ? { uno: createInitialUnoState() }
+                : action.game === 'dots'
+                ? { dots: createInitialDotsState() }
+                : action.game === 'connect4'
+                ? { connect4: createInitialConnectFourState() }
+                : action.game === 'bingo'
+                ? { bingo: createInitialBingoState() }
+                : action.game === 'sos'
+                ? { sos: createInitialSosState() }
+                : action.game === 'donkey'
+                ? { donkey: createInitialDonkeyState() }
+                : action.game === 'mahabharata'
+                ? { mahabharata: createInitialMahabharataState(prev.mahabharata.chitsPerSet) }
+                : {};
+            next = withTurnTimestamp({
+              ...prev,
+              ...resetPatch,
+              activeGame: action.game,
+            });
             break;
           }
           case 'SNAKES_SYNC': {
@@ -633,18 +692,28 @@ export function useRoomSync(
 
   // Auto-sync Host state & chat to /api/room/[code] whenever players, gameState, or messages change
   useEffect(() => {
-    if (!isHostMode || !hostReadyRef.current) return;
+    if (!isHostMode || !hostReadyRef.current || isExitingRef.current) return;
     const synced: SyncedRoomState = {
       ...roomState,
-      chatMessages: messages.slice(-60),
+      chatMessages: messages.slice(-50),
     };
     lastHostSyncAtRef.current = Date.now();
+    lastActivityAtRef.current = Date.now();
+    pendingPostCountRef.current += 1;
     void postHostSync(
       normalizedCode,
       selfIdRef.current,
       synced,
       Array.from(removedPlayerIdsRef.current)
-    );
+    )
+      .then((res) => {
+        if (res.ok && typeof res.version === 'number') {
+          localVersionRef.current = Math.max(localVersionRef.current, res.version);
+        }
+      })
+      .finally(() => {
+        pendingPostCountRef.current = Math.max(0, pendingPostCountRef.current - 1);
+      });
   }, [roomState, messages, isHostMode, normalizedCode]);
 
   // Initialize /api/room/[code] relay + BroadcastChannel dual-channel room sync
@@ -776,9 +845,112 @@ export function useRoomSync(
       }
     };
 
+    const sseConnectedRef = { current: false };
+    const createSSEManager = (onSyncEvent: (rawData: string) => void) => {
+      let es: EventSource | null = null;
+      let recycleTimer: ReturnType<typeof setTimeout> | null = null;
+      let isRecycling = false;
+
+      const clearRecycleTimer = () => {
+        if (recycleTimer) {
+          clearTimeout(recycleTimer);
+          recycleTimer = null;
+        }
+      };
+
+      const close = () => {
+        clearRecycleTimer();
+        sseConnectedRef.current = false;
+        if (es) {
+          try {
+            es.close();
+          } catch {
+            // Ignore
+          }
+          es = null;
+        }
+      };
+
+      const open = () => {
+        if (unmounted || isExitingRef.current || typeof EventSource === 'undefined') return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (Date.now() - lastActivityAtRef.current > 90_000) return;
+        if (es) return;
+        isRecycling = false;
+        try {
+          es = new EventSource(`/api/room/${encodeURIComponent(normalizedCode)}/events`);
+          es.addEventListener('ready', () => {
+            sseConnectedRef.current = true;
+          });
+          es.addEventListener('sync', (ev) => {
+            if (!unmounted && !isExitingRef.current) {
+              onSyncEvent((ev as MessageEvent<string>).data ?? '');
+            }
+          });
+          es.addEventListener('recycle', () => {
+            isRecycling = true;
+            close();
+            if (
+              !unmounted &&
+              !isExitingRef.current &&
+              (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+              Date.now() - lastActivityAtRef.current <= 90_000
+            ) {
+              recycleTimer = setTimeout(() => {
+                recycleTimer = null;
+                open();
+              }, 150);
+            }
+          });
+          es.onerror = () => {
+            if (isRecycling) return;
+            close();
+          };
+        } catch {
+          close();
+        }
+      };
+
+      const idleCheck = setInterval(() => {
+        if (unmounted || isExitingRef.current) return;
+        if (Date.now() - lastActivityAtRef.current > 90_000) {
+          close();
+        } else if (
+          (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+          !es &&
+          !recycleTimer
+        ) {
+          open();
+        }
+      }, 10_000);
+
+      return {
+        open,
+        close: () => {
+          clearInterval(idleCheck);
+          close();
+        },
+        pauseForHidden: close,
+      };
+    };
+
+    const getAdaptivePollDelayMs = (): number => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return 6000;
+      }
+      if (sseConnectedRef.current) {
+        return 4000;
+      }
+      const idleMs = Date.now() - lastActivityAtRef.current;
+      if (idleMs < 8000) return 750;
+      if (idleMs <= 25000) return 1800;
+      return 3000;
+    };
+
     const processHostInbox = (inbox?: InboxItem[]) => {
       if (!inbox || inbox.length === 0) return;
       for (const item of inbox) {
+        lastInboxIdRef.current = item.id;
         if (processedInboxIdsRef.current.has(item.id)) continue;
         processedInboxIdsRef.current.add(item.id);
         if (processedInboxIdsRef.current.size > 500) {
@@ -786,6 +958,7 @@ export function useRoomSync(
           if (oldest) processedInboxIdsRef.current.delete(oldest);
         }
         if (item.senderId === selfIdRef.current) continue;
+        lastActivityAtRef.current = Date.now();
         processHostPayload(item.payload, item.senderId);
       }
     };
@@ -852,6 +1025,9 @@ export function useRoomSync(
         if (unmounted) return;
         if (res.ok) {
           hostReadyRef.current = true;
+          if (typeof res.version === 'number') {
+            localVersionRef.current = Math.max(localVersionRef.current, res.version);
+          }
           setConnectionStatus('connected');
           setSignalingStatus('ready');
           adoptServerPlayers(res.state);
@@ -861,57 +1037,109 @@ export function useRoomSync(
         }
       });
 
-      pollTimer = setInterval(async () => {
+      const runHostPoll = async () => {
         if (unmounted) return;
-        const snapshot = await fetchRoomSnapshot(normalizedCode);
-        if (unmounted) return;
-
-        if (snapshot && snapshot.exists) {
-          if (!hostReadyRef.current) {
-            hostReadyRef.current = true;
-            setConnectionStatus('connected');
-            setSignalingStatus('ready');
-          }
-          adoptServerPlayers(snapshot.state);
-          processHostInbox(snapshot.inbox);
-          if (Date.now() - lastHostSyncAtRef.current > 6000) {
-            const heartbeatSynced: SyncedRoomState = {
-              ...stateRef.current,
-              chatMessages: messagesRef.current.slice(-60),
-            };
-            lastHostSyncAtRef.current = Date.now();
-            void postHostSync(
+        if (!isPollingRef.current) {
+          isPollingRef.current = true;
+          const controller = new AbortController();
+          const abortTimer = setTimeout(() => controller.abort(), 4500);
+          try {
+            const snapshot = await fetchRoomSnapshot(
               normalizedCode,
-              myId,
-              heartbeatSynced,
-              Array.from(removedPlayerIdsRef.current)
+              localVersionRef.current,
+              lastInboxIdRef.current,
+              controller.signal,
+              myId
             );
-          }
-        } else {
-          // Re-create room record if it expired or cold-started
-          const synced: SyncedRoomState = {
-            ...stateRef.current,
-            chatMessages: messagesRef.current.slice(-60),
-          };
-          lastHostSyncAtRef.current = Date.now();
-          const res = await postHostSync(
-            normalizedCode,
-            myId,
-            synced,
-            Array.from(removedPlayerIdsRef.current)
-          );
-          if (!unmounted && res.ok) {
-            hostReadyRef.current = true;
-            setConnectionStatus('connected');
-            setSignalingStatus('ready');
+            if (unmounted || isExitingRef.current) return;
+
+            if (snapshot && snapshot.exists) {
+              if (!hostReadyRef.current) {
+                hostReadyRef.current = true;
+                setConnectionStatus('connected');
+                setSignalingStatus('ready');
+              }
+              if (
+                !snapshot.unchanged &&
+                pendingPostCountRef.current === 0 &&
+                snapshot.version > localVersionRef.current
+              ) {
+                localVersionRef.current = snapshot.version;
+                lastActivityAtRef.current = Date.now();
+                adoptServerPlayers(snapshot.state);
+              }
+              if (snapshot.inbox && snapshot.inbox.length > 0) {
+                processHostInbox(snapshot.inbox);
+              }
+              if (Date.now() - lastHostSyncAtRef.current > 8000) {
+                lastHostSyncAtRef.current = Date.now();
+                void postHostHeartbeat(normalizedCode);
+              }
+            } else if (snapshot && !snapshot.exists) {
+              const synced: SyncedRoomState = {
+                ...stateRef.current,
+                chatMessages: messagesRef.current.slice(-50),
+              };
+              lastHostSyncAtRef.current = Date.now();
+              const res = await postHostSync(
+                normalizedCode,
+                myId,
+                synced,
+                Array.from(removedPlayerIdsRef.current)
+              );
+              if (!unmounted && res.ok) {
+                hostReadyRef.current = true;
+                if (typeof res.version === 'number') {
+                  localVersionRef.current = Math.max(localVersionRef.current, res.version);
+                }
+                setConnectionStatus('connected');
+                setSignalingStatus('ready');
+              }
+            }
+          } finally {
+            clearTimeout(abortTimer);
+            isPollingRef.current = false;
           }
         }
-      }, 800);
+        if (!unmounted) {
+          pollTimer = setTimeout(() => void runHostPoll(), getAdaptivePollDelayMs());
+        }
+      };
+
+      const hostSSE = createSSEManager((raw) => {
+        try {
+          const parsed = JSON.parse(raw) as { type?: string; version?: number };
+          if (
+            parsed.type === 'INBOX' ||
+            (typeof parsed.version === 'number' && parsed.version > localVersionRef.current)
+          ) {
+            void runHostPoll();
+          }
+        } catch {
+          void runHostPoll();
+        }
+      });
+
+      const onHostVisibility = () => {
+        if (unmounted) return;
+        if (document.visibilityState === 'hidden') {
+          hostSSE.pauseForHidden();
+        } else if (document.visibilityState === 'visible') {
+          hostSSE.open();
+          if (pollTimer) clearTimeout(pollTimer);
+          void runHostPoll();
+        }
+      };
+      hostSSE.open();
+      document.addEventListener('visibilitychange', onHostVisibility);
+      pollTimer = setTimeout(() => void runHostPoll(), getAdaptivePollDelayMs());
 
       return () => {
         unmounted = true;
         hostReadyRef.current = false;
-        if (pollTimer) clearInterval(pollTimer);
+        hostSSE.close();
+        document.removeEventListener('visibilitychange', onHostVisibility);
+        if (pollTimer) clearTimeout(pollTimer);
         if (bc) {
           bc.onmessage = null;
           bc.close();
@@ -956,6 +1184,17 @@ export function useRoomSync(
       stateRef.current = next;
       setRoomState(next);
       mergeChatMessages(incoming.chatMessages);
+
+      // Seamless Host Migration if this guest was promoted to Host
+      if (incoming.hostId === selfIdRef.current && !isHostMode) {
+        try {
+          sessionStorage.setItem(`isRoomCreator:${normalizedCode}`, 'true');
+          localStorage.setItem('unwind_host_room', normalizedCode);
+        } catch {
+          // Ignore storage errors
+        }
+        setIsHostMode(true);
+      }
     };
 
     if (bc) {
@@ -1007,41 +1246,96 @@ export function useRoomSync(
 
     void sendJoinRequest();
 
-    pollTimer = setInterval(async () => {
+    const runGuestPoll = async () => {
       if (unmounted) return;
-      const snapshot = await fetchRoomSnapshot(normalizedCode);
-      if (unmounted) return;
+      if (!isPollingRef.current) {
+        isPollingRef.current = true;
+        const controller = new AbortController();
+        const abortTimer = setTimeout(() => controller.abort(), 4500);
+        try {
+          const snapshot = await fetchRoomSnapshot(
+            normalizedCode,
+            localVersionRef.current,
+            '',
+            controller.signal,
+            myId
+          );
+          if (unmounted || isExitingRef.current) return;
 
-      if (!snapshot || !snapshot.exists) {
-        notFoundCount += 1;
-        if (notFoundCount >= 3) {
-          setConnectionStatus('offline');
-          setSignalingStatus('offline');
+          if (snapshot?.kicked) {
+            setKickedNotice('YOU WERE REMOVED BY THE HOST');
+            setConnectionStatus('offline');
+            setSignalingStatus('offline');
+            isExitingRef.current = true;
+            setTimeout(() => router.push('/'), 1500);
+            return;
+          }
+
+          if (!snapshot || !snapshot.exists) {
+            notFoundCount += 1;
+            if (notFoundCount >= 3) {
+              setConnectionStatus('offline');
+              setSignalingStatus('offline');
+            }
+          } else {
+            notFoundCount = 0;
+            if (!hasSyncedOnce) {
+              void sendJoinRequest();
+            }
+            if (
+              !snapshot.unchanged &&
+              pendingPostCountRef.current === 0 &&
+              snapshot.state &&
+              snapshot.version > localVersionRef.current
+            ) {
+              lastActivityAtRef.current = Date.now();
+              applyIncomingState(snapshot.state, snapshot.version);
+            }
+          }
+        } finally {
+          clearTimeout(abortTimer);
+          isPollingRef.current = false;
         }
-        return;
       }
-
-      notFoundCount = 0;
-      if (!hasSyncedOnce) {
-        void sendJoinRequest();
+      if (!unmounted) {
+        pollTimer = setTimeout(() => void runGuestPoll(), getAdaptivePollDelayMs());
       }
-      if (snapshot.state && snapshot.version > localVersionRef.current) {
-        applyIncomingState(snapshot.state, snapshot.version);
-      }
-    }, 800);
-
-    const handleBeforeUnload = () => {
-      void postGuestAction(normalizedCode, myId, {
-        type: 'PLAYER_LEFT',
-        playerId: myId,
-      });
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    const guestSSE = createSSEManager((raw) => {
+      try {
+        const parsed = JSON.parse(raw) as { type?: string; version?: number };
+        if (
+          parsed.type === 'STATE' &&
+          typeof parsed.version === 'number' &&
+          parsed.version > localVersionRef.current
+        ) {
+          void runGuestPoll();
+        }
+      } catch {
+        void runGuestPoll();
+      }
+    });
+
+    const onGuestVisibility = () => {
+      if (unmounted) return;
+      if (document.visibilityState === 'hidden') {
+        guestSSE.pauseForHidden();
+      } else if (document.visibilityState === 'visible') {
+        guestSSE.open();
+        if (pollTimer) clearTimeout(pollTimer);
+        void runGuestPoll();
+      }
+    };
+    guestSSE.open();
+    document.addEventListener('visibilitychange', onGuestVisibility);
+    pollTimer = setTimeout(() => void runGuestPoll(), getAdaptivePollDelayMs());
 
     return () => {
       unmounted = true;
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      if (pollTimer) clearInterval(pollTimer);
+      guestSSE.close();
+      document.removeEventListener('visibilitychange', onGuestVisibility);
+      if (pollTimer) clearTimeout(pollTimer);
       if (bc) {
         bc.onmessage = null;
         bc.close();
@@ -1055,6 +1349,7 @@ export function useRoomSync(
     initialName,
     initialAvatar,
     retryNonce,
+    router,
     markMessageSeen,
     applyActionLocally,
     broadcastState,
@@ -1220,14 +1515,65 @@ export function useRoomSync(
     [isHostMode, broadcastState]
   );
 
+  const leaveRoom = useCallback(async () => {
+    isExitingRef.current = true;
+    hostReadyRef.current = false;
+    await postLeaveRoom(normalizedCode, selfIdRef.current);
+    try {
+      sessionStorage.removeItem(`isRoomCreator:${normalizedCode}`);
+      sessionStorage.removeItem(`bootGame:${normalizedCode}`);
+      sessionStorage.removeItem(`unwind_guest_id:${normalizedCode}`);
+      if (localStorage.getItem('unwind_host_room') === normalizedCode) {
+        localStorage.removeItem('unwind_host_room');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    router.push('/');
+  }, [normalizedCode, router]);
+
+  const kickPlayer = useCallback(
+    async (targetId: string) => {
+      if (!isHostMode && stateRef.current.hostId !== selfIdRef.current) return;
+      if (targetId === selfIdRef.current) return;
+      removedPlayerIdsRef.current.add(targetId);
+      const res = await postKickPlayer(normalizedCode, selfIdRef.current, targetId);
+      if (res.ok && res.state) {
+        if (typeof res.version === 'number') {
+          localVersionRef.current = Math.max(localVersionRef.current, res.version);
+        }
+        const next: RoomState = {
+          ...res.state,
+          players: res.state.players ?? {},
+        };
+        stateRef.current = next;
+        setRoomState(next);
+        try {
+          bcRef.current?.postMessage({
+            type: 'ROOM_STATE_SYNC',
+            state: res.state,
+            messageId: createMessageId(),
+            senderId: selfIdRef.current,
+          } satisfies RoomPacket);
+        } catch {
+          // Ignore
+        }
+      }
+    },
+    [isHostMode, normalizedCode]
+  );
+
   return {
     roomCode: normalizedCode,
     selfId,
     isConnected,
     connectionStatus,
     signalingStatus,
+    kickedNotice,
     retryConnection,
     claimHost,
+    leaveRoom,
+    kickPlayer,
     isHost,
     roomState,
     playerList,

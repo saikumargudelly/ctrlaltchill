@@ -624,27 +624,39 @@ export function ConnectFourSprint({ sync }: ConnectFourSprintProps) {
                     const isWin = isWinningCell(row, col);
                     const isFresh =
                       c4.lastMove?.[0] === row && c4.lastMove?.[1] === col;
+                    const isGhost =
+                      canDrop &&
+                      hoveredCol === col &&
+                      row === getDropRow(sharedBoard, col);
+                    const mySlot =
+                      (participants.findIndex((p) => p.id === sync.selfId) + 1) || 1;
                     const fill =
                       cell > 0
                         ? PLAYER_PIGMENTS[(cell - 1) % PLAYER_PIGMENTS.length]
+                        : isGhost
+                        ? PLAYER_PIGMENTS[(mySlot - 1) % PLAYER_PIGMENTS.length]
                         : '#121513';
 
                     return (
                       <div
                         key={`${row}-${col}`}
-                        className={`aspect-square w-full rounded-full border-2 ${
+                        className={`relative flex aspect-square w-full items-center justify-center rounded-full border-2 ${
                           isWin
-                            ? 'border-[#ECE8DD] ring-2 ring-[#ECE8DD]'
-                            : cell === 0
+                            ? 'animate-pulse border-[#ECE8DD] ring-2 ring-[#ECE8DD]'
+                            : cell === 0 && !isGhost
                             ? 'border-[#12263F]'
                             : 'border-[#101216]'
-                        }`}
+                        } ${isGhost ? 'opacity-45' : ''}`}
                         style={{
                           backgroundColor: fill,
                           transform: isFresh ? 'scale(1.04)' : 'scale(1)',
                           transition: 'transform 180ms steps(4, end)',
                         }}
-                      />
+                      >
+                        {isFresh && cell > 0 && (
+                          <span className="h-2 w-2 rounded-full bg-[#ECE8DD] ring-1 ring-[#101216]" />
+                        )}
+                      </div>
                     );
                   })}
                 </button>

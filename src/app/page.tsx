@@ -253,8 +253,8 @@ export default function LandingPage() {
                       {g.category}
                     </span>
                     {isSelected && (
-                      <span className="font-pixel text-[8px] text-[#E5A93B]">
-                        ● BOOT
+                      <span className="font-pixel text-[8px] text-[#8CE070]">
+                        ● READY
                       </span>
                     )}
                   </div>

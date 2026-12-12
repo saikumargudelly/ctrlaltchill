@@ -327,6 +327,26 @@ export function SnakesLadders({ sync }: SnakesLaddersProps) {
         const hasLoaded = Boolean(cur.loadedBonus[action.playerId]);
         const roll = baseRoll + (hasLoaded ? 3 : 0);
 
+        // Three consecutive 6s cancels the third roll and passes turn
+        if (baseRoll === 6 && cur.consecutiveSixes >= 2) {
+          sync.dispatchGameAction({
+            type: 'SNAKES_SYNC',
+            snakes: {
+              ...cur,
+              lastRoll: baseRoll,
+              consecutiveSixes: 0,
+              turnIndex: (cur.turnIndex + 1) % players.length,
+              globalTurns: cur.globalTurns + 1,
+              loadedBonus: { ...cur.loadedBonus, [action.playerId]: false },
+              log: [
+                ...cur.log.slice(-12),
+                `${expectedPlayer.name} rolled three 6s — turn forfeited!`,
+              ],
+            },
+          });
+          return;
+        }
+
         const nextPositions = { ...cur.positions };
         const startPos = nextPositions[action.playerId] ?? 1;
         const rawTarget = startPos + roll;
